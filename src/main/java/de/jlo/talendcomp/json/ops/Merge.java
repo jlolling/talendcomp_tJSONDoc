@@ -16,9 +16,13 @@
 package de.jlo.talendcomp.json.ops;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -171,6 +175,7 @@ public class Merge {
 		}
 		List<JsonNode> targetListNodes = targetDoc.getArrayValuesAsList(targetSearchResult, false);
 		countTargetNodes = targetListNodes.size();
+		TargetKeyIndex targetIndex = null;
 		for (JsonNode sourceNode : sourceListNodes) {
 			if (sourceNode.isNull()) {
 				throw new Exception("Found null as source node in the search result: " + sourceSearchResult);
@@ -178,60 +183,143 @@ public class Merge {
 			if ((sourceNode instanceof ObjectNode) == false) {
 				throw new Exception("Found in source nodes a none-ObjectNode: " + sourceNode + " in the search result: " + sourceSearchResult);
 			}
+			if (targetIndex == null) {
+				// the keys of the targets are read only once (and only if there are source nodes)
+				targetIndex = new TargetKeyIndex(targetListNodes);
+			}
+			JsonNode sourceKey = sourceDoc.getNode(sourceNode, sourceIdentifier);
+			if (sourceKey == null && dieIfSourceKeyNotExists) {
+				throw new Exception("Source node: " + sourceNode.toString() + " does not have the expected key attribute: " + sourceIdentifier);
+			}
 			boolean foundTarget = false;
-			for (JsonNode targetNode : targetListNodes) {
-				if (match(sourceNode, targetNode)) {
-					// we found source and target nodes with matching keys
-					// now add source to the target
-					if (targetMountNodeIsArray) {
-						ArrayNode targetArray = ((ObjectNode) targetNode).withArray(targetMountAttribute);
-						if (contains(targetArray, sourceNode) == false) {
-							// take care we do not add a node twice
-							if (cloneSourceNodes) {
-								targetArray.add(sourceNode.deepCopy());
-							} else {
-								targetArray.add(sourceNode);
-							}
-							countAssigned++;
-						}
-					} else {
-						if (".".equals(targetMountAttribute)) {
-							// merge all attributes from source to target node
-							Iterator<Map.Entry<String, JsonNode>> it = ((ObjectNode) sourceNode).fields();
-							while (it.hasNext()) {
-								Map.Entry<String, JsonNode> sourceValueEntry = it.next();
-								String sourceKey = sourceValueEntry.getKey();
-								JsonNode sourceValue = sourceValueEntry.getValue();
-								if (cloneSourceNodes) {
-									((ObjectNode) targetNode).set(sourceKey, sourceValue.deepCopy());
-								} else {
-									((ObjectNode) targetNode).set(sourceKey, sourceValue);
-								}
-							}
-							countAssigned++;
+			for (JsonNode targetNode : targetIndex.findTargets(sourceKey)) {
+				if (targetNode == sourceNode) {
+					continue; // prevent self assignment
+				}
+				// we found source and target nodes with matching keys
+				// now add source to the target
+				if (targetMountNodeIsArray) {
+					ArrayNode targetArray = ((ObjectNode) targetNode).withArray(targetMountAttribute);
+					if (contains(targetArray, sourceNode) == false) {
+						// take care we do not add a node twice
+						if (cloneSourceNodes) {
+							targetArray.add(sourceNode.deepCopy());
 						} else {
-							JsonNode child = ((ObjectNode) targetNode).path(targetMountAttribute);
-							if (child.isNull() || child.isMissingNode()) {
-								if (cloneSourceNodes) {
-									((ObjectNode) targetNode).set(targetMountAttribute, sourceNode.deepCopy());
-								} else {
-									((ObjectNode) targetNode).set(targetMountAttribute, sourceNode);
-								}
-								countAssigned++;
+							targetArray.add(sourceNode);
+						}
+						countAssigned++;
+					}
+				} else {
+					if (".".equals(targetMountAttribute)) {
+						// merge all attributes from source to target node
+						Iterator<Map.Entry<String, JsonNode>> it = ((ObjectNode) sourceNode).fields();
+						while (it.hasNext()) {
+							Map.Entry<String, JsonNode> sourceValueEntry = it.next();
+							String sourceKeyName = sourceValueEntry.getKey();
+							JsonNode sourceValue = sourceValueEntry.getValue();
+							if (cloneSourceNodes) {
+								((ObjectNode) targetNode).set(sourceKeyName, sourceValue.deepCopy());
+							} else {
+								((ObjectNode) targetNode).set(sourceKeyName, sourceValue);
 							}
+						}
+						countAssigned++;
+					} else {
+						JsonNode child = ((ObjectNode) targetNode).path(targetMountAttribute);
+						if (child.isNull() || child.isMissingNode()) {
+							if (cloneSourceNodes) {
+								((ObjectNode) targetNode).set(targetMountAttribute, sourceNode.deepCopy());
+							} else {
+								((ObjectNode) targetNode).set(targetMountAttribute, sourceNode);
+							}
+							countAssigned++;
 						}
 					}
-					foundTarget = true;
 				}
+				foundTarget = true;
 			}
 			if (foundTarget == false) {
-				if (listSourceNodesNotAssigned.contains(sourceNode) == false) {
-					listSourceNodesNotAssigned.add(sourceNode);
-				}
+				// the source nodes are unique already (getArrayValuesAsList with unique = true)
+				listSourceNodesNotAssigned.add(sourceNode);
 			}
 		}
 	}
-	
+
+	/**
+	 * Index of the target nodes by their key.
+	 * Matching rules (unchanged):
+	 * - source and target key are values: equal text after trim
+	 * - target key is an array: it contains the source key (equal json)
+	 * - otherwise: source and target key are equal json
+	 * The targets are returned in the order of the target list.
+	 */
+	private class TargetKeyIndex {
+
+		private final List<JsonNode> targets;
+		private final Map<String, List<Integer>> byValueText = new HashMap<String, List<Integer>>();
+		private final Map<JsonNode, List<Integer>> byArrayElement = new HashMap<JsonNode, List<Integer>>();
+		private final Map<JsonNode, List<Integer>> byContainerKey = new HashMap<JsonNode, List<Integer>>();
+
+		TargetKeyIndex(List<JsonNode> targets) throws Exception {
+			this.targets = targets;
+			for (int i = 0; i < targets.size(); i++) {
+				JsonNode targetNode = targets.get(i);
+				JsonNode key = targetDoc.getNode(targetNode, targetIdentifier);
+				if (key == null) {
+					if (dieIfTargetKeyNotExists) {
+						throw new Exception("Target node: " + targetNode.toString() + " does not have the expected key attribute: " + targetIdentifier);
+					}
+				} else if (key instanceof ArrayNode) {
+					Set<JsonNode> distinctElements = new HashSet<JsonNode>();
+					for (JsonNode element : key) {
+						if (distinctElements.add(element)) {
+							put(byArrayElement, element, i);
+						}
+					}
+				} else if (key instanceof ValueNode) {
+					put(byValueText, key.asText().trim(), i);
+				} else {
+					put(byContainerKey, key, i);
+				}
+			}
+		}
+
+		private <K> void put(Map<K, List<Integer>> map, K key, int index) {
+			List<Integer> list = map.get(key);
+			if (list == null) {
+				list = new ArrayList<Integer>();
+				map.put(key, list);
+			}
+			list.add(index);
+		}
+
+		List<JsonNode> findTargets(JsonNode sourceKey) {
+			List<JsonNode> result = new ArrayList<JsonNode>();
+			if (sourceKey == null) {
+				return result;
+			}
+			// a target has only one key and is therefore only in one of the maps
+			TreeSet<Integer> indexes = new TreeSet<Integer>();
+			List<Integer> found = byArrayElement.get(sourceKey);
+			if (found != null) {
+				indexes.addAll(found);
+			}
+			if (sourceKey instanceof ValueNode) {
+				found = byValueText.get(sourceKey.asText().trim());
+			} else {
+				found = byContainerKey.get(sourceKey);
+			}
+			if (found != null) {
+				indexes.addAll(found);
+			}
+			for (Integer i : indexes) {
+				result.add(targets.get(i));
+			}
+			return result;
+		}
+
+	}
+
 	public List<JsonNode> getListSourceNodesNotAssigned() {
 		return listSourceNodesNotAssigned;
 	}
@@ -243,45 +331,6 @@ public class Merge {
 			}
 		}
 		return false;
-	}
-
-	private boolean match(JsonNode node1, JsonNode node2) throws Exception {
-		if (node1 == null || node2 == null) {
-			return false;
-		}
-		if (node1.equals(node2)) {
-			return false; // prevent self assignment
-		}
-		JsonNode key1 = sourceDoc.getNode(node1, sourceIdentifier);
-		if (key1 == null && dieIfSourceKeyNotExists) {
-			throw new Exception("Source node: " + node1.toString() + " does not have the expected key attribute: " + sourceIdentifier);
-		}
-		JsonNode key2 = targetDoc.getNode(node2, targetIdentifier);
-		if (key2 == null && dieIfTargetKeyNotExists) {
-			throw new Exception("Target node: " + node2.toString() + " does not have the expected key attribute: " + targetIdentifier);
-		}
-		if (key2 instanceof ArrayNode) {
-			boolean found = contains((ArrayNode) key2, key1);
-			return found;
-		} else {
-			boolean found = false;
-			if (key1 != null && key2 != null) {
-				if (key1 instanceof ValueNode && key2 instanceof ValueNode) {
-					String key1Str = key1.asText().trim();
-					String key2Str = key2.asText().trim();
-					found = key1Str.equals(key2Str);
-				} else if (key1.equals(key2)) {
-					found = true;
-				}
-				if (found) {
-					return true;
-				} else {
-					return false;
-				}
-			} else {
-				return false;
-			}
-		}
 	}
 
 	public boolean isDieIfSourceKeyNotExists() {

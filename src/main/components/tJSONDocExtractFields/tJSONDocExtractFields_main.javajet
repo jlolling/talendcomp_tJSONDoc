@@ -157,6 +157,15 @@
 		}
 		String javaClassName = mc.getTalendType().substring(3);
 		String javaPackageClassName = JavaTypesManager.getTypeToGenerate(mc.getTalendType(), true);
+		// method name suffix and cast for types which cannot be used directly in a method name
+		String methodSuffix = javaClassName;
+		String castType = javaClassName;
+		if ("byte[]".equals(javaClassName)) {
+			methodSuffix = "Bytes";
+		} else if ("List".equals(javaClassName)) {
+			castType = "java.util.List<Object>";
+			javaPackageClassName = "java.util.List<Object>";
+		}
 		boolean isDateValue = javaClassName.contains("Date");
 		boolean ignore = "false".equals(config.get("USE"));
 		boolean allowMissing = "true".equals(config.get("MISSING_ATTRIBUTE_ALLOWED"));
@@ -198,7 +207,7 @@
 				<%=conn.getName()%>.<%=mc.getLabel()%> = var;
 <%       	} %>
 <%		} else { %>
-				<%=javaPackageClassName%> var = <%=cid%>.getValueAs<%=javaClassName%>(currentNode_<%=cid%>, position, <%=isNullable%>, <%=allowMissing%>, (<%=javaClassName%>) <%=missingAttributeValue%>);
+				<%=javaPackageClassName%> var = <%=cid%>.getValueAs<%=methodSuffix%>(currentNode_<%=cid%>, position, <%=isNullable%>, <%=allowMissing%>, (<%=castType%>) <%=missingAttributeValue%>);
 				globalMap.put("<%=cid%>.<%=mc.getLabel()%>", var);
 <%			if (provideValuesAsList) { %>
 				if (var != null) {

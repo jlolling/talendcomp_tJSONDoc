@@ -64,7 +64,7 @@
 <%	if (outputAsfile) { %>
 	String filePath_<%=cid%> = <%=file%>;
 	try {
-		<%=cid%>.writeToFile(filePath_<%=cid%>, <%=prettyPrint%>, <%=ignoreEmpty%>);
+		<%=cid%>.writeToFile(<%=cid%>_outputNode, filePath_<%=cid%>, <%=prettyPrint%>, <%=ignoreEmpty%>);
 		globalMap.put("<%=cid%>_OUTPUT_FILE_PATH", filePath_<%=cid%>);
 	} catch (Exception e) {
 <% 		if (log4jEnabled) { %>

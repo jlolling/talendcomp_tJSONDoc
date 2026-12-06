@@ -139,7 +139,7 @@
 		globalMap.put("<%=cid%>_COUNT_ROOT_OBJECTS", <%=cid%>.getCountRootObjects());
 <%	if (validate) { %>
 		String <%=cid%>_validationErrors = <%=cid%>.validate(jobName + ".<%=cid%>");
-		globalMap.put("(<%=cid%>_NB_VALIDATION_PROBLEMS", <%=cid%>.getLastValidationReport().size());
+		globalMap.put("<%=cid%>_NB_VALIDATION_PROBLEMS", <%=cid%>.getLastValidationReport().size());
 <%		if (dieOnValidationErrors) { %>
 		if (<%=cid%>_validationErrors != null) {
 			throw new Exception(<%=cid%>_validationErrors);

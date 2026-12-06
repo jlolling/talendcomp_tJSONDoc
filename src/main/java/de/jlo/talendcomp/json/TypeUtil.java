@@ -21,21 +21,26 @@ import java.sql.Timestamp;
 import java.text.DecimalFormat;
 import java.text.NumberFormat;
 import java.text.ParseException;
-import java.text.ParsePosition;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.time.FastDateFormat;
 
+import com.fasterxml.jackson.core.Base64Variants;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 public final class TypeUtil {
 	
+	private static final ObjectMapper LIST_MAPPER = new ObjectMapper();
+	
 	private static final Map<String, DecimalFormat> numberformatMap = new HashMap<String, DecimalFormat>();
 	private static final String DEFAULT_DATE_PATTERN = "yyyy-MM-dd'T'HH:mm:ss.SSS";
-	private static final String DEFAULT_LOCALE = "en_UK";
 	
 	public TypeUtil() {}
 	
@@ -149,13 +154,46 @@ public final class TypeUtil {
 		}
 	}
 
-	public static Double convertToDouble(String value) throws Exception {
-		if (value == null || value.isEmpty()) {
+	private static final Pattern GROUPED_NUMBER = Pattern.compile("[+-]?\\d{1,3}(,\\d{3})+(\\.\\d*)?([eE][+-]?\\d+)?");
+
+	/**
+	 * Parses a number in the format of JSON or Java (decimal point '.').
+	 * A comma is only accepted as thousands separator in the correct positions (1,234,567.5).
+	 * The whole text must be a number, otherwise a NumberFormatException is thrown
+	 * (e.g. for "12abc" or "1,5").
+	 * @param value the text, surrounding whitespace is ignored
+	 * @return the number or null if value is null or empty
+	 */
+	public static BigDecimal parseNumber(String value) {
+		if (value == null) {
 			return null;
 		}
-		DecimalFormat decfrm = getNumberFormat(DEFAULT_LOCALE);
-		decfrm.setParseBigDecimal(false);
-		return decfrm.parse(value).doubleValue();
+		String v = value.trim();
+		if (v.isEmpty()) {
+			return null;
+		}
+		if (v.indexOf(',') >= 0) {
+			if (GROUPED_NUMBER.matcher(v).matches() == false) {
+				throw new NumberFormatException("Value: " + value + " is not a valid number (only '.' is allowed as decimal separator and ',' as thousands separator)");
+			}
+			v = v.replace(",", "");
+		}
+		try {
+			return new BigDecimal(v);
+		} catch (NumberFormatException e) {
+			throw new NumberFormatException("Value: " + value + " is not a valid number");
+		}
+	}
+
+	public static Double convertToDouble(String value) throws Exception {
+		if (value == null || value.trim().isEmpty()) {
+			return null;
+		}
+		String v = value.trim();
+		if ("NaN".equals(v) || v.endsWith("Infinity")) {
+			return Double.parseDouble(v);
+		}
+		return parseNumber(v).doubleValue();
 	}
 
 	public static Double convertToDouble(JsonNode node) throws Exception {
@@ -173,17 +211,24 @@ public final class TypeUtil {
 	}
 
 	public static Integer convertToInteger(String value) throws Exception {
-		if (value == null || value.isEmpty()) {
+		BigDecimal n = parseNumber(value);
+		if (n == null) {
 			return null;
 		}
-		DecimalFormat decfrm = getNumberFormat(DEFAULT_LOCALE);
-		decfrm.setParseBigDecimal(false);
-		return decfrm.parse(value).intValue();
+		try {
+			return n.intValueExact();
+		} catch (ArithmeticException e) {
+			throw new Exception("Value: " + value + " does not fit into an Integer (has fraction digits or is too large)", e);
+		}
 	}
 	
 	public static Integer convertToInteger(JsonNode node) throws Exception {
 		if (node.isNumber()) {
-			return node.asInt();
+			try {
+				return node.decimalValue().intValueExact();
+			} catch (ArithmeticException e) {
+				throw new Exception("Node: " + node + " does not fit into an Integer (has fraction digits or is too large)", e);
+			}
 		} else if (node.isTextual()) {
 			return convertToInteger(node.asText());
 		} else if (node.isNull()) {
@@ -196,15 +241,24 @@ public final class TypeUtil {
 	}
 
 	public static Short convertToShort(String value) throws Exception {
-		if (value == null || value.isEmpty()) {
+		BigDecimal n = parseNumber(value);
+		if (n == null) {
 			return null;
 		}
-		return Short.parseShort(value);
+		try {
+			return n.shortValueExact();
+		} catch (ArithmeticException e) {
+			throw new Exception("Value: " + value + " does not fit into a Short (has fraction digits or is too large)", e);
+		}
 	}
 
 	public static Short convertToShort(JsonNode node) throws Exception {
 		if (node.isNumber()) {
-			return (short) node.asInt();
+			try {
+				return node.decimalValue().shortValueExact();
+			} catch (ArithmeticException e) {
+				throw new Exception("Node: " + node + " does not fit into a Short (has fraction digits or is too large)", e);
+			}
 		} else if (node.isTextual()) {
 			return convertToShort(node.asText());
 		} else if (node.isNull()) {
@@ -227,7 +281,7 @@ public final class TypeUtil {
 		if (value == null || value.isEmpty()) {
 			return null;
 		}
-		value = value.replace("\\n", "\n").replace("\\\"", "\"");
+		// the values from the JsonStreamParser are already unescaped
 		return value;
 	}
 
@@ -253,15 +307,24 @@ public final class TypeUtil {
 	}
 
 	public static Long convertToLong(String value) throws Exception {
-		if (value == null || value.isEmpty()) {
+		BigDecimal n = parseNumber(value);
+		if (n == null) {
 			return null;
 		}
-		return Long.parseLong(value);
+		try {
+			return n.longValueExact();
+		} catch (ArithmeticException e) {
+			throw new Exception("Value: " + value + " does not fit into a Long (has fraction digits or is too large)", e);
+		}
 	}
 
 	public static Long convertToLong(JsonNode node) throws Exception {
 		if (node.isNumber()) {
-			return node.asLong();
+			try {
+				return node.decimalValue().longValueExact();
+			} catch (ArithmeticException e) {
+				throw new Exception("Node: " + node + " does not fit into a Long (has fraction digits or is too large)", e);
+			}
 		} else if (node.isTextual()) {
 			return convertToLong(node.asText());
 		} else if (node.isNull()) {
@@ -274,14 +337,8 @@ public final class TypeUtil {
 	}
 
 	public static BigDecimal convertToBigDecimal(String value) throws Exception {
-		if (value == null || value.isEmpty()) {
-			return null;
-		}
 		try {
-			DecimalFormat decfrm = getNumberFormat(DEFAULT_LOCALE);
-			decfrm.setParseBigDecimal(true);
-			ParsePosition pp = new ParsePosition(0);
-			return (BigDecimal) decfrm.parse(value, pp);
+			return parseNumber(value);
 		} catch (RuntimeException e) {
 			throw new Exception("convertToBigDecimal:" + value + " failed:" + e.getMessage(), e);
 		}
@@ -300,19 +357,26 @@ public final class TypeUtil {
 	}
 
 	public static BigInteger convertToBigInteger(String value) throws Exception {
-		if (value == null || value.isEmpty()) {
+		if (value == null || value.trim().isEmpty()) {
 			return null;
 		}
 		try {
-			return new BigInteger(value);
+			return new BigInteger(value.trim());
 		} catch (RuntimeException e) {
-			throw new Exception("convertToBigDecimal:" + value + " failed:" + e.getMessage(), e);
+			throw new Exception("convertToBigInteger:" + value + " failed:" + e.getMessage(), e);
 		}
 	}
 
 	public static BigInteger convertToBigInteger(JsonNode node) throws Exception {
 		if (node.isNumber()) {
-			return node.bigIntegerValue();
+			if (node.isIntegralNumber()) {
+				return node.bigIntegerValue();
+			}
+			try {
+				return node.decimalValue().toBigIntegerExact();
+			} catch (ArithmeticException e) {
+				throw new Exception("Node: " + node + " has fraction digits and cannot be converted to BigInteger", e);
+			}
 		} else if (node.isTextual()) {
 			return convertToBigInteger(node.asText());
 		} else if (node.isNull()) {
@@ -320,6 +384,118 @@ public final class TypeUtil {
 		} else {
 			throw new Exception("Node: " + node + " cannot be converted to BigInteger");
 		}
+	}
+
+	/**
+	 * @param value a text with exactly one character
+	 * @return the character or null if the value is null or empty
+	 * @throws Exception if the text has more than one character
+	 */
+	public static Character convertToCharacter(String value) throws Exception {
+		if (value == null || value.isEmpty()) {
+			return null;
+		}
+		if (value.length() > 1) {
+			throw new Exception("Value: " + value + " has more than one character and cannot be converted to Character");
+		}
+		return value.charAt(0);
+	}
+
+	public static Character convertToCharacter(JsonNode node) throws Exception {
+		if (node.isNull() || node.isMissingNode()) {
+			return null;
+		} else if (node.isValueNode()) {
+			return convertToCharacter(node.asText());
+		} else {
+			throw new Exception("Node: " + node + " cannot be converted to Character");
+		}
+	}
+
+	public static Byte convertToByte(String value) throws Exception {
+		BigDecimal n = parseNumber(value);
+		if (n == null) {
+			return null;
+		}
+		try {
+			return n.byteValueExact();
+		} catch (ArithmeticException e) {
+			throw new Exception("Value: " + value + " does not fit into a Byte (has fraction digits or is too large)", e);
+		}
+	}
+
+	public static Byte convertToByte(JsonNode node) throws Exception {
+		if (node.isNumber()) {
+			try {
+				return node.decimalValue().byteValueExact();
+			} catch (ArithmeticException e) {
+				throw new Exception("Node: " + node + " does not fit into a Byte (has fraction digits or is too large)", e);
+			}
+		} else if (node.isTextual()) {
+			return convertToByte(node.asText());
+		} else if (node.isNull() || node.isMissingNode()) {
+			return null;
+		} else {
+			throw new Exception("Node: " + node + " cannot be converted to Byte");
+		}
+	}
+
+	/**
+	 * @param value Base64 encoded binary data (the way Jackson writes byte[])
+	 * @return the decoded bytes or null if value is null or empty
+	 */
+	public static byte[] convertToBytes(String value) throws Exception {
+		if (value == null || value.trim().isEmpty()) {
+			return null;
+		}
+		try {
+			return Base64Variants.getDefaultVariant().decode(value.trim());
+		} catch (IllegalArgumentException e) {
+			throw new Exception("Value is not valid Base64 and cannot be converted to byte[]: " + e.getMessage(), e);
+		}
+	}
+
+	public static byte[] convertToBytes(JsonNode node) throws Exception {
+		if (node.isNull() || node.isMissingNode()) {
+			return null;
+		} else if (node.isBinary()) {
+			return node.binaryValue();
+		} else if (node.isTextual()) {
+			return convertToBytes(node.asText());
+		} else {
+			throw new Exception("Node: " + node + " cannot be converted to byte[] (expected a Base64 text)");
+		}
+	}
+
+	/**
+	 * @param node a json array
+	 * @return the array as list of plain java values (String, Integer, Long, Double, Boolean, null, List, Map)
+	 */
+	public static List<Object> convertToList(JsonNode node) throws Exception {
+		if (node.isNull() || node.isMissingNode()) {
+			return null;
+		} else if (node.isArray()) {
+			return LIST_MAPPER.convertValue(node, new TypeReference<List<Object>>() {});
+		} else {
+			throw new Exception("Node: " + node + " is not an array and cannot be converted to List");
+		}
+	}
+
+	/**
+	 * @param value the json text of an array
+	 */
+	public static List<Object> convertToList(String value) throws Exception {
+		if (value == null || value.trim().isEmpty()) {
+			return null;
+		}
+		return convertToList(LIST_MAPPER.readTree(value));
+	}
+
+	/**
+	 * Values from the JsonStreamParser are text (json text for objects and arrays).
+	 * @return the value as it is
+	 */
+	public static Object convertToObject(String value) throws Exception {
+		return value;
 	}
 
 	public static double roundScale(double value, int scale) {

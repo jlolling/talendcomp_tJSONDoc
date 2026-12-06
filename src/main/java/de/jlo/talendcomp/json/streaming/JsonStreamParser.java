@@ -1,6 +1,7 @@
 package de.jlo.talendcomp.json.streaming;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -15,8 +16,10 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.TextNode;
 
 public class JsonStreamParser {
@@ -34,6 +37,7 @@ public class JsonStreamParser {
 	private List<String> keysToDel = new ArrayList<String>();
 	private boolean streamEnded = false;
 	private ObjectMapper objectMapper = new ObjectMapper();
+	private ObjectReader stringLiteralReader = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 	private boolean firstToken = true;
 	private int jsonLevel = 0;
 	private int currLoopPathLevel = -1;
@@ -64,6 +68,7 @@ public class JsonStreamParser {
 		if (f.exists() == false) {
 			throw new Exception("Input file: " + filePath + " does not exists!");
 		}
+		close();
 		reset();
 		parser = factory.createParser(f);
 	}
@@ -72,12 +77,33 @@ public class JsonStreamParser {
 		currentPathContentMap.clear();
 		expectedPathOccurence.clear();
 		currentLoopIndex = 0;
+		stack.clear();
+		keysToDel.clear();
+		streamEnded = false;
+		firstToken = true;
+		jsonLevel = 0;
+		currLoopPathLevel = -1;
+	}
+
+	/**
+	 * Closes the parser and with it the underlying file or stream.
+	 * Can be called more than once. The parser is also closed when the end of the stream is reached.
+	 */
+	public void close() throws IOException {
+		if (parser != null && parser.isClosed() == false) {
+			parser.close();
+		}
+	}
+
+	public boolean isClosed() {
+		return parser == null || parser.isClosed();
 	}
 	
 	public void setInputStream(InputStream in) throws Exception {
 		if (in == null) {
 			throw new IllegalArgumentException("InputStream cannot be null!");
 		}
+		close();
 		reset();
 		parser = factory.createParser(in);
 	}
@@ -86,6 +112,7 @@ public class JsonStreamParser {
 		if (inputResourceName == null || inputResourceName.trim().isEmpty()) {
 			throw new IllegalArgumentException("Input resource name cannot be null or empty!");
 		}
+		close();
 		reset();
 		if (inputResourceName.startsWith("/") == false) {
 			inputResourceName = "/" + inputResourceName;
@@ -159,6 +186,9 @@ public class JsonStreamParser {
 	public boolean parseStream() throws Exception {
 		if (parser == null) {
 			throw new IllegalArgumentException("Parser not initialized.");
+		}
+		if (streamEnded) {
+			return false;
 		}
 		if (loopPath == null) {
 			throw new IllegalArgumentException("Loop-path not set.");
@@ -252,6 +282,7 @@ public class JsonStreamParser {
 		}
 		if (token == null) {
 			streamEnded = true;
+			close();
 		}
 		return endReached;
 	}
@@ -441,7 +472,16 @@ public class JsonStreamParser {
 			if ("null".equals(value)) {
 				return null;
 			}
-			if (value.startsWith("\"") && value.endsWith("\"")) {
+			if (value.length() > 1 && value.startsWith("\"") && value.endsWith("\"")) {
+				try {
+					// a single JSON string literal: decode the escape sequences (\", \\, \n, \\uXXXX ...)
+					JsonNode node = stringLiteralReader.readTree(value);
+					if (node != null && node.isTextual()) {
+						return node.textValue();
+					}
+				} catch (JsonProcessingException e) {
+					// not one string literal but e.g. a list of values "a","b"
+				}
 				value = value.substring(1, value.length() - 1);
 			}
 			return value;

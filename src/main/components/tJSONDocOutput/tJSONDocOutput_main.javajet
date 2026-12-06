@@ -252,10 +252,18 @@
 			currentNode_<%=cid%>.add(<%=cid%>.formatDate(<%=conn.getName()%>.<%=mc.getLabel()%>, <%=pattern%>));
 <%          	} %>              
 <%			} else { 
+				// ArrayNode.add has no overload for these types (and Short would be unboxed and fail for null)
+				boolean useAddValue = "Character".equals(javaClassName) || "Byte".equals(javaClassName) || "Short".equals(javaClassName) || "List".equals(javaClassName) || "Object".equals(javaClassName);
             	if (omitAttribute) { %>
 			if (<%=conn.getName()%>.<%=mc.getLabel()%> != null) {
+<%				if (useAddValue) { %>
+				<%=cid%>.addValue(currentNode_<%=cid%>, <%=conn.getName()%>.<%=mc.getLabel()%>);
+<%				} else { %>
 				currentNode_<%=cid%>.add(<%=conn.getName()%>.<%=mc.getLabel()%>);
+<%				} %>
 			}
+<%          	} else if (useAddValue) { %>
+			<%=cid%>.addValue(currentNode_<%=cid%>, <%=conn.getName()%>.<%=mc.getLabel()%>);
 <%          	} else { %>
 			currentNode_<%=cid%>.add(<%=conn.getName()%>.<%=mc.getLabel()%>);
 <%          	} %>

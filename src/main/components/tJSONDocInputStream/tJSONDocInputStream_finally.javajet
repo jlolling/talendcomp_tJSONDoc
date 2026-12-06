@@ -1,0 +1,22 @@
+<%@ jet 
+	imports="
+		org.talend.core.model.process.INode 
+		org.talend.designer.codegen.config.CodeGeneratorArgument
+	" 
+%>
+<%
+	CodeGeneratorArgument codeGenArgument = (CodeGeneratorArgument) argument;
+	INode node = (INode)codeGenArgument.getArgument();
+	String cid = node.getUniqueName();	
+%>
+{
+	// close the input file also if the subjob has failed
+	de.jlo.talendcomp.json.streaming.JsonStreamParser <%=cid%> = (de.jlo.talendcomp.json.streaming.JsonStreamParser) globalMap.get("<%=cid%>");
+	if (<%=cid%> != null) {
+		try {
+			<%=cid%>.close();
+		} catch (Exception e) {
+			// ignore, we are only cleaning up
+		}
+	}
+}

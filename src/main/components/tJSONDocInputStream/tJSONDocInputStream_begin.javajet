@@ -49,6 +49,7 @@
    							"JOBLET".equals(node.getComponent().getComponentType().toString()) == false;
 %>
 	de.jlo.talendcomp.json.streaming.JsonStreamParser <%=cid%> = new de.jlo.talendcomp.json.streaming.JsonStreamParser();
+	globalMap.put("<%=cid%>", <%=cid%>); // to close the file in the finally part in case of errors
 	<%=cid%>.setInputFile(<%=jsonFile%>);
 	<%=cid%>.setLoopPath(<%=loopPath%>); // must set before adding the column attribute paths
 <%  for (Map<String, String> config : configList) {
@@ -89,13 +90,20 @@
 		}
 		String javaClassName = mc.getTalendType().substring(3);
 		boolean isDateValue = javaClassName.contains("Date") || javaClassName.contains("Time");
-		String javaPackageClassName = JavaTypesManager.getTypeToGenerate(mc.getTalendType(), true);  %>
+		String javaPackageClassName = JavaTypesManager.getTypeToGenerate(mc.getTalendType(), true);
+		// method name suffix for types which cannot be used directly in a method name
+		String methodSuffix = javaClassName;
+		if ("byte[]".equals(javaClassName)) {
+			methodSuffix = "Bytes";
+		} else if ("List".equals(javaClassName)) {
+			javaPackageClassName = "java.util.List<Object>";
+		}  %>
 			{
 				String valueStr = <%=cid%>.getValue("<%=mc.getLabel()%>");
 <%      if (isDateValue) { %>				
 				<%=javaPackageClassName%> var = de.jlo.talendcomp.json.TypeUtil.convertTo<%=javaClassName%>(valueStr, <%=pattern%>);
 <%      } else { %>
-				<%=javaPackageClassName%> var = de.jlo.talendcomp.json.TypeUtil.convertTo<%=javaClassName%>(valueStr);
+				<%=javaPackageClassName%> var = de.jlo.talendcomp.json.TypeUtil.convertTo<%=methodSuffix%>(valueStr);
 <%      } 
 		if (conn != null) {
 			if (mc.isNullable() == false) { %>

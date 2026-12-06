@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.core.JsonGenerator;
@@ -53,8 +54,6 @@ import com.jayway.jsonpath.PathNotFoundException;
 import com.jayway.jsonpath.spi.json.JacksonJsonNodeJsonProvider;
 import com.jayway.jsonpath.spi.mapper.JacksonMappingProvider;
 import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SpecVersion;
 import com.networknt.schema.ValidationMessage;
 
 /**
@@ -73,7 +72,9 @@ public class JsonDocument {
 	public static final Date NULL_DATE = new Date(Long.MAX_VALUE);
 	
 	private JsonNode rootNode = null;
-	private final static ObjectMapper objectMapper = new ObjectMapper();
+	// the mappers are configured once and never changed afterwards, this way they can be shared between threads
+	private final static ObjectMapper objectMapper = createObjectMapper(Include.ALWAYS);
+	private final static ObjectMapper objectMapperSuppressEmpty = createObjectMapper(Include.NON_EMPTY);
 	private static final String DEFAULT_DATE_PATTERN = "yyyy-MM-dd'T'HH:mm:ss.SSS";
 	private final Map<String, SimpleDateFormat> dateFormatMap = new HashMap<String, SimpleDateFormat>();
 	private DocumentContext rootContext = null;
@@ -88,12 +89,19 @@ public class JsonDocument {
 	private final Map<String, JsonPath> compiledPathMap = new HashMap<String, JsonPath>();
 	private String currentPath = "";
 	private Locale defaultLocale = Locale.getDefault();
-	private static final Map<String, JsonNode> schemaMap = new HashMap<String, JsonNode>();
-	private static final JsonSchemaFactory schemaFactory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V4);
+	private static final Map<String, JsonNode> schemaMap = new ConcurrentHashMap<String, JsonNode>();
+	private static final Map<String, JsonSchema> compiledSchemaMap = new ConcurrentHashMap<String, JsonSchema>();
 	private Set<ValidationMessage> lastValidationReport = new HashSet<>();
 	
-	static {
-		objectMapper.enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN);
+	private static ObjectMapper createObjectMapper(Include inclusion) {
+		ObjectMapper mapper = new ObjectMapper();
+		mapper.enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN);
+		mapper.setSerializationInclusion(inclusion);
+		return mapper;
+	}
+
+	private static ObjectMapper getObjectMapper(boolean suppressEmpty) {
+		return suppressEmpty ? objectMapperSuppressEmpty : objectMapper;
 	}
 	
 	/**
@@ -828,29 +836,21 @@ public class JsonDocument {
 	}
 	
 	public String getJsonString(boolean prettyPrint, boolean suppressEmpty) throws JsonProcessingException {
-		if (suppressEmpty) {
-			objectMapper.setSerializationInclusion(Include.NON_EMPTY);
-		} else {
-			objectMapper.setSerializationInclusion(Include.ALWAYS);
-		}
+		ObjectMapper mapper = getObjectMapper(suppressEmpty);
 		if (prettyPrint) {
-			return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
+			return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
 		} else {
-			return objectMapper.writeValueAsString(rootNode);
+			return mapper.writeValueAsString(rootNode);
 		}
 	}
 	
 	public String getJsonString(JsonNode node, boolean prettyPrint, boolean suppressEmpty) throws JsonProcessingException {
-		if (suppressEmpty) {
-			objectMapper.setSerializationInclusion(Include.NON_EMPTY);
-		} else {
-			objectMapper.setSerializationInclusion(Include.ALWAYS);
-		}
+		ObjectMapper mapper = getObjectMapper(suppressEmpty);
 		if (node != null) {
 			if (prettyPrint) {
-				return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(node);
+				return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(node);
 			} else {
-				return objectMapper.writeValueAsString(node);
+				return mapper.writeValueAsString(node);
 			}
 		} else {
 			return "{}";
@@ -868,7 +868,8 @@ public class JsonDocument {
 		if (filePath == null || filePath.trim().isEmpty()) {
 			throw new IllegalArgumentException("Output file path cannot be null or empty!");
 		}
-		File file = new File(filePath);
+		// absolute file: a plain file name without directory has a parent too (the working dir)
+		File file = new File(filePath).getAbsoluteFile();
 		File dir = file.getParentFile();
 		if (dir.exists() == false) {
 			dir.mkdirs();
@@ -1001,7 +1002,17 @@ public class JsonDocument {
 		return sb.toString();
 	}
 	
-	private void collectNodes(JsonNode node, List<JsonNode> result, boolean unique) {
+	/**
+	 * Adds the node to the result, if unique is set only if there is not already an equal node.
+	 * @param seen the nodes already added (only used if unique), a hash set instead of List.contains for large arrays
+	 */
+	private static void addNode(JsonNode node, List<JsonNode> result, Set<JsonNode> seen) {
+		if (seen == null || seen.add(node)) {
+			result.add(node);
+		}
+	}
+
+	private void collectNodes(JsonNode node, List<JsonNode> result, Set<JsonNode> seen) {
 		if (node instanceof ArrayNode) {
 			ArrayNode arrayNode = (ArrayNode) node;
 			// because the search returns an array within an array
@@ -1010,21 +1021,13 @@ public class JsonDocument {
 			// check if we have an array made of arrays
 			for (JsonNode childNode : arrayNode) {
 				if (childNode instanceof ArrayNode) {
-					collectNodes(childNode, result, unique);
+					collectNodes(childNode, result, seen);
 				} else {
-					if (unique == false || result.contains(childNode) == false) {
-						result.add(childNode);
-					}
+					addNode(childNode, result, seen);
 				}
 			}
-		} else if (node instanceof ObjectNode) {
-			if (unique == false || result.contains(node) == false) {
-				result.add(node);
-			}
-		} else if (node instanceof ValueNode) {
-			if (unique == false || result.contains(node) == false) {
-				result.add(node);
-			}
+		} else if (node instanceof ObjectNode || node instanceof ValueNode) {
+			addNode(node, result, seen);
 		}
 	}
 	
@@ -1033,25 +1036,13 @@ public class JsonDocument {
 			return getArrayValuesAsList(node, unique);
 		}
 		List<JsonNode> result = new ArrayList<JsonNode>();
+		Set<JsonNode> seen = unique ? new HashSet<JsonNode>() : null;
 		if (node instanceof ArrayNode) {
-			ArrayNode arrayNode = (ArrayNode) node;
-			// because the search returns an array within an array
-			// if we have more than one array (with a search over more than one elements) within the loop
-			// we must uncover an additional array
-			// check if we have an array made of arrays
-			for (JsonNode childNode : arrayNode) {
-				if (unique == false || result.contains(childNode) == false) {
-					result.add(childNode);
-				}
+			for (JsonNode childNode : node) {
+				addNode(childNode, result, seen);
 			}
-		} else if (node instanceof ObjectNode) {
-			if (unique == false || result.contains(node) == false) {
-				result.add(node);
-			}
-		} else if (node instanceof ValueNode) {
-			if (unique == false || result.contains(node) == false) {
-				result.add(node);
-			}
+		} else if (node instanceof ObjectNode || node instanceof ValueNode) {
+			addNode(node, result, seen);
 		}
 		return result;
 	}
@@ -1062,7 +1053,7 @@ public class JsonDocument {
 	
 	public List<JsonNode> getArrayValuesAsList(JsonNode node, boolean unique) {
 		List<JsonNode> result = new ArrayList<JsonNode>();
-		collectNodes(node, result, unique);
+		collectNodes(node, result, unique ? new HashSet<JsonNode>() : null);
 		return result;
 	}
 	
@@ -1071,7 +1062,7 @@ public class JsonDocument {
 			ArrayNode arrayNode = (ArrayNode) node;
 			if (arrayIndex < arrayNode.size()) {
 				JsonNode child = arrayNode.get(arrayIndex);
-				if (child.isNull() && isNullable) {
+				if (child.isNull() && isNullable == false) {
 					throw new Exception("ArrayNode: " + node + " contains at index: " + arrayIndex + " a null node but is configured as not nullable.");
 				}
 				return child; 
@@ -1294,7 +1285,7 @@ public class JsonDocument {
 		if (valueNode != null) {
 			if (valueNode.isMissingNode()) {
 				if (missingNodeValue == null || missingNodeValue.trim().isEmpty()) {
-					if (isNullable) {
+					if (isNullable == false) {
 						throw new Exception(currentPath + ": Attribute: " + fieldName + " is missing and configured as not-nullable but the replacement value is also null or empty!");
 					} else {
 						return null;
@@ -1360,6 +1351,153 @@ public class JsonDocument {
 			}
 		} else {
 			return null;
+		}
+	}
+
+	private interface NodeConverter<T> {
+		T convert(JsonNode node) throws Exception;
+	}
+
+	private <T> T getValueAs(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, T missingNodeValue, NodeConverter<T> converter) throws Exception {
+		JsonNode valueNode = getValueNode(node, fieldName, isNullable, allowMissing);
+		if (valueNode != null) {
+			if (valueNode.isMissingNode()) {
+				if (isNullable == false && missingNodeValue == null) {
+					throw new Exception(currentPath + ": Attribute: " + fieldName + " is missing and configured as not-nullable but the replacement value is also null!");
+				} else {
+					return missingNodeValue;
+				}
+			}
+			try {
+				return converter.convert(valueNode);
+			} catch (Exception e) {
+				throw new Exception("Convert attribute: " + fieldName + " failed.", e);
+			}
+		} else {
+			return null;
+		}
+	}
+
+	public JsonNode getValueAsObject(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, Object dummy) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsObject(oneNode, ".", isNullable, allowMissing, dummy);
+	}
+
+	public Character getValueAsCharacter(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, Character missingNodeValue) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsCharacter(oneNode, ".", isNullable, allowMissing, missingNodeValue);
+	}
+
+	public Character getValueAsCharacter(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, Character missingNodeValue) throws Exception {
+		return getValueAs(node, fieldName, isNullable, allowMissing, missingNodeValue, TypeUtil::convertToCharacter);
+	}
+
+	public Byte getValueAsByte(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, Byte missingNodeValue) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsByte(oneNode, ".", isNullable, allowMissing, missingNodeValue);
+	}
+
+	public Byte getValueAsByte(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, Byte missingNodeValue) throws Exception {
+		return getValueAs(node, fieldName, isNullable, allowMissing, missingNodeValue, TypeUtil::convertToByte);
+	}
+
+	/**
+	 * For Talend columns of type byte[]: the json value must be a Base64 text
+	 */
+	public byte[] getValueAsBytes(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, byte[] missingNodeValue) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsBytes(oneNode, ".", isNullable, allowMissing, missingNodeValue);
+	}
+
+	public byte[] getValueAsBytes(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, byte[] missingNodeValue) throws Exception {
+		return getValueAs(node, fieldName, isNullable, allowMissing, missingNodeValue, TypeUtil::convertToBytes);
+	}
+
+	/**
+	 * For Talend columns of type List: the json value must be an array
+	 */
+	public List<Object> getValueAsList(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, List<Object> missingNodeValue) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsList(oneNode, ".", isNullable, allowMissing, missingNodeValue);
+	}
+
+	public List<Object> getValueAsList(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, List<Object> missingNodeValue) throws Exception {
+		return getValueAs(node, fieldName, isNullable, allowMissing, missingNodeValue, TypeUtil::convertToList);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Character value) {
+		return setValue(node, fieldName, value, false);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Character value, boolean omitAttrIfNullValue) {
+		if (omitAttrIfNullValue && value == null) {
+			return node;
+		}
+		node.put(fieldName, value != null ? String.valueOf(value) : null);
+		return node;
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Byte value) {
+		return setValue(node, fieldName, value, false);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Byte value, boolean omitAttrIfNullValue) {
+		if (omitAttrIfNullValue && value == null) {
+			return node;
+		}
+		node.put(fieldName, value != null ? Integer.valueOf(value.intValue()) : null);
+		return node;
+	}
+
+	/**
+	 * Writes the bytes as Base64 text
+	 */
+	public ObjectNode setValue(ObjectNode node, String fieldName, byte[] value) {
+		return setValue(node, fieldName, value, false);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, byte[] value, boolean omitAttrIfNullValue) {
+		if (omitAttrIfNullValue && value == null) {
+			return node;
+		}
+		node.put(fieldName, value);
+		return node;
+	}
+
+	/**
+	 * Writes any other value: JsonNode as it is, List as array, Map as object, others as Jackson would serialize them
+	 */
+	public ObjectNode setValue(ObjectNode node, String fieldName, Object value) {
+		return setValue(node, fieldName, value, false);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Object value, boolean omitAttrIfNullValue) {
+		if (omitAttrIfNullValue && value == null) {
+			return node;
+		}
+		node.set(fieldName, toJsonNode(value));
+		return node;
+	}
+
+	/**
+	 * Adds a value of any type to the array, null is added as json null
+	 */
+	public ArrayNode addValue(ArrayNode arrayNode, Object value) {
+		arrayNode.add(toJsonNode(value));
+		return arrayNode;
+	}
+
+	private static JsonNode toJsonNode(Object value) {
+		if (value == null) {
+			return NullNode.getInstance();
+		} else if (value instanceof JsonNode) {
+			return (JsonNode) value;
+		} else if (value instanceof Character) {
+			return objectMapper.getNodeFactory().textNode(String.valueOf(value));
+		} else if (value instanceof Byte) {
+			return objectMapper.getNodeFactory().numberNode(((Byte) value).intValue());
+		} else {
+			return objectMapper.valueToTree(value);
 		}
 	}
 
@@ -1510,6 +1648,8 @@ public class JsonDocument {
 				throw new IllegalArgumentException("Schema content must be provided as String or JsonNode. Currently got object type: " + schemaContent.getClass().getName());
 			}
 			schemaMap.put(schemaId, schemaNode);
+			// a new schema for this id must be compiled again
+			compiledSchemaMap.remove(schemaId);
 		}
 	}
 	
@@ -1523,7 +1663,13 @@ public class JsonDocument {
 		lastValidationReport.clear();
 		JsonNode schemaNode = schemaMap.get(schemaId);
 		if (schemaNode != null) {
-			JsonSchema v = schemaFactory.getSchema(schemaNode);
+			JsonSchema v = compiledSchemaMap.get(schemaId);
+			if (v == null || v.getSchemaNode() != schemaNode) {
+				// not compiled yet or compiled from a schema which has been replaced meanwhile
+				// the schema version is taken from $schema, without $schema draft-04 is used
+				v = SchemaValidator.getJsonSchemaFactoryInstance(schemaNode).getSchema(schemaNode);
+				compiledSchemaMap.put(schemaId, v);
+			}
 			lastValidationReport = v.validate(rootNode);
 	        return buildValidationReportText(lastValidationReport);
 		} else {

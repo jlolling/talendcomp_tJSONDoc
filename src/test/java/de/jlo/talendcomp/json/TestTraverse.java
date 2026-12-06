@@ -112,4 +112,20 @@ public class TestTraverse {
 		assertEquals(expected, actual);
 	}
 
+	@Test
+	public void testTraverseValueTypes() throws Exception {
+		JsonNode node = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"n\":null,\"big\":123456789012345678901234,\"l\":5}");
+		((com.fasterxml.jackson.databind.node.ObjectNode) node).put("dec", new java.math.BigDecimal("12345678901234567890.123456789"));
+		List<JSONValue> values = new Traverse().traverse(node);
+		java.util.Map<String, Object> byName = new java.util.HashMap<String, Object>();
+		for (JSONValue v : values) {
+			byName.put(v.getAttributeName(), v.getValue());
+		}
+		assertEquals(4, byName.size());
+		assertEquals(null, byName.get("n"));
+		assertEquals(new java.math.BigInteger("123456789012345678901234"), byName.get("big"));
+		assertEquals(Long.valueOf(5), byName.get("l"));
+		assertEquals(new java.math.BigDecimal("12345678901234567890.123456789"), byName.get("dec"));
+	}
+
 }

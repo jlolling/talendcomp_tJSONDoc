@@ -16,6 +16,7 @@
 package de.jlo.talendcomp.json;
 
 import java.text.ParseException;
+import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -130,7 +131,7 @@ public class GenericDateUtil {
 		private static final int HOURS_PER_DAY = 24;
 		private static final int SECONDS_PER_DAY = (HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE);
 		private static final long DAY_MILLISECONDS = SECONDS_PER_DAY * 1000L;
-		private boolean lenient = true;
+		private boolean lenient = false;
 		
 		DateParser() {
 			datePatternList = new ArrayList<String>();
@@ -175,8 +176,16 @@ public class GenericDateUtil {
 			timePatternList.add(" HH'h'mm'm'ss's'");
 			timePatternList.add(" HH'h'mm'm'");
 			timePatternList.add(" mm'm'ss's'");
+			// ISO 8601: the variants with zone must be tried before the ones without,
+			// otherwise the zone is ignored and the time is taken as local time
+			timePatternList.add("'T'HH:mm:ss.SSSXXX");
 			timePatternList.add("'T'HH:mm:ss.SSSZ");
 			timePatternList.add("'T'HH:mm:ss.SSS");
+			timePatternList.add("'T'HH:mm:ssXXX");
+			timePatternList.add("'T'HH:mm:ssZ");
+			timePatternList.add("'T'HH:mm:ss");
+			timePatternList.add("'T'HH:mmXXX");
+			timePatternList.add("'T'HH:mm");
 			timePatternList.add(" hh:mm:ss aaa");
 			timePatternList.add(" HH:mm:ss.SSS");
 			timePatternList.add(" HH:mm:ss");
@@ -187,47 +196,39 @@ public class GenericDateUtil {
 		
 		private Date parseDate(String text, Locale locale, String ... userPattern) throws ParseException {
 			if (text != null && text.trim().isEmpty() == false) {
-				Date dateValue = null;
-				if (userPattern != null) {
-					for (int i = userPattern.length - 1; i >= 0; i--) {
-						if (datePatternList.contains(userPattern[i])) {
-							datePatternList.remove(userPattern[i]);
-						}
-						datePatternList.add(0, userPattern[i]);
-					}
-				}
+				text = text.trim();
+				// the user pattern are only used for this call and must not change the build-in list
+				List<String> patternList = buildPatternList(userPattern, datePatternList);
 				if (locale == null) {
 					locale = Locale.ENGLISH;
 				}
 				SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd", locale);
 				sdf.setLenient(lenient);
-				for (String pattern : datePatternList) {
-					if (pattern != null) {
-						sdf.applyPattern(pattern.trim());
-						try {
-							dateValue = sdf.parse(text);
-							// if we continue here the pattern fits
-							// now we know the date is correct, lets try the time part:
-							if (text.length() - pattern.length() >= 6) {
-								// there is more in the text than only the date
-								for (String timepattern : timePatternList) {
-									String dateTimePattern = pattern + timepattern;
-									sdf.applyPattern(dateTimePattern);
-									try {
-										dateValue = sdf.parse(text);
-										// we got it
-										pattern = dateTimePattern;
-										break;
-									} catch (ParseException e1) {
-										// ignore parsing errors, we are trying
-									}
-								}
-							}
-							return dateValue;
-						} catch (ParseException e) {
-							// the pattern obviously does not work
-							continue;
+				for (String pattern : patternList) {
+					sdf.applyPattern(pattern.trim());
+					ParsePosition pos = new ParsePosition(0);
+					Date dateValue = sdf.parse(text, pos);
+					if (dateValue == null) {
+						// the pattern obviously does not work
+						continue;
+					}
+					if (pos.getIndex() >= text.length()) {
+						// the pattern covers the whole text
+						return dateValue;
+					}
+					// there is more in the text than only the date, lets try the time part
+					for (String timepattern : timePatternList) {
+						sdf.applyPattern(pattern.trim() + timepattern);
+						Date dateTimeValue = sdf.parse(text, new ParsePosition(0));
+						if (dateTimeValue != null) {
+							return dateTimeValue;
 						}
+					}
+					// no time pattern fits: accept the date only if the rest is clearly a separate part
+					// otherwise the pattern has matched only a prefix e.g. yyyy of 2023-13-45
+					char next = text.charAt(pos.getIndex());
+					if (Character.isWhitespace(next) || next == 'T') {
+						return dateValue;
 					}
 				}
 				throw new ParseException("The value: " + text + " could not be parsed to a Date.", 0);
@@ -238,28 +239,16 @@ public class GenericDateUtil {
 
 		private Date parseDuration(String text, String ... userPattern) throws ParseException {
 			if (text != null && text.trim().isEmpty() == false) {
-				Date timeValue = null;
-				if (userPattern != null) {
-					for (int i = userPattern.length - 1; i >= 0; i--) {
-						if (timePatternList.contains(userPattern[i])) {
-							timePatternList.remove(userPattern[i]);
-						}
-						timePatternList.add(0, userPattern[i]);
-					}
-				}
+				List<String> patternList = buildPatternList(userPattern, timePatternList);
 				SimpleDateFormat sdf = new SimpleDateFormat();
 				sdf.setTimeZone(getUTCTimeZone());
-				for (String pattern : timePatternList) {
-					if (pattern != null) {
-						sdf.applyPattern(pattern.trim());
-						try {
-							timeValue = sdf.parse(text);
-							// if we continue here the pattern fits
-							return timeValue;
-						} catch (ParseException e) {
-							// the pattern obviously does not work
-							continue;
-						}
+				for (String pattern : patternList) {
+					sdf.applyPattern(pattern.trim());
+					try {
+						return sdf.parse(text);
+					} catch (ParseException e) {
+						// the pattern obviously does not work
+						continue;
 					}
 				}
 				throw new ParseException("The value: " + text + " could not be parsed to a Date as duration.", 0);
@@ -268,6 +257,26 @@ public class GenericDateUtil {
 			}
 		}
 		
+		/**
+		 * @return a new list with the user pattern first (in the given order) and then the build-in pattern
+		 */
+		private static List<String> buildPatternList(String[] userPattern, List<String> buildInPattern) {
+			List<String> list = new ArrayList<String>();
+			if (userPattern != null) {
+				for (String p : userPattern) {
+					if (p != null && p.trim().isEmpty() == false && list.contains(p) == false) {
+						list.add(p);
+					}
+				}
+			}
+			for (String p : buildInPattern) {
+				if (list.contains(p) == false) {
+					list.add(p);
+				}
+			}
+			return list;
+		}
+
 		private Long getDuration(Double timeInExcel) {
 			if (timeInExcel != null) {
 		        int wholeDays = (int) Math.floor(timeInExcel);

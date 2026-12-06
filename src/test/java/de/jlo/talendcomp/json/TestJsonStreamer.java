@@ -259,4 +259,23 @@ public class TestJsonStreamer {
 		}
 	}
 
+	@Test
+	public void testStringValuesAreUnescaped() throws Exception {
+		String json = "[{\"a\":\"say \\\"hi\\\"\\nnext\",\"b\":\"C:\\\\temp\\\\new\",\"c\":\"caf\\u00e9\",\"d\":\"\",\"e\":\"plain\"}]";
+		JsonStreamParser p = new JsonStreamParser();
+		p.setInputStream(new java.io.ByteArrayInputStream(json.getBytes("UTF-8")));
+		p.setLoopPath("$[*]");
+		for (String name : new String[] {"a", "b", "c", "d", "e"}) {
+			p.addColumnAttrPath(name, name);
+		}
+		assertTrue(p.next());
+		assertEquals("say \"hi\"\nnext", p.getValue("a"));
+		assertEquals("C:\\temp\\new", p.getValue("b"));
+		assertEquals("caf\u00e9", p.getValue("c"));
+		assertEquals("", p.getValue("d"));
+		assertEquals("plain", p.getValue("e"));
+		// the String conversion of the component must not unescape a second time
+		assertEquals("C:\\temp\\new", TypeUtil.convertToString(p.getValue("b")));
+	}
+
 }
