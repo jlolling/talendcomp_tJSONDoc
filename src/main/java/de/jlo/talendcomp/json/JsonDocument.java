@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.core.JsonGenerator;
@@ -73,7 +74,9 @@ public class JsonDocument {
 	public static final Date NULL_DATE = new Date(Long.MAX_VALUE);
 	
 	private JsonNode rootNode = null;
-	private final static ObjectMapper objectMapper = new ObjectMapper();
+	// the mappers are configured once and never changed afterwards, this way they can be shared between threads
+	private final static ObjectMapper objectMapper = createObjectMapper(Include.ALWAYS);
+	private final static ObjectMapper objectMapperSuppressEmpty = createObjectMapper(Include.NON_EMPTY);
 	private static final String DEFAULT_DATE_PATTERN = "yyyy-MM-dd'T'HH:mm:ss.SSS";
 	private final Map<String, SimpleDateFormat> dateFormatMap = new HashMap<String, SimpleDateFormat>();
 	private DocumentContext rootContext = null;
@@ -88,12 +91,20 @@ public class JsonDocument {
 	private final Map<String, JsonPath> compiledPathMap = new HashMap<String, JsonPath>();
 	private String currentPath = "";
 	private Locale defaultLocale = Locale.getDefault();
-	private static final Map<String, JsonNode> schemaMap = new HashMap<String, JsonNode>();
+	private static final Map<String, JsonNode> schemaMap = new ConcurrentHashMap<String, JsonNode>();
+	private static final Map<String, JsonSchema> compiledSchemaMap = new ConcurrentHashMap<String, JsonSchema>();
 	private static final JsonSchemaFactory schemaFactory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V4);
 	private Set<ValidationMessage> lastValidationReport = new HashSet<>();
 	
-	static {
-		objectMapper.enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN);
+	private static ObjectMapper createObjectMapper(Include inclusion) {
+		ObjectMapper mapper = new ObjectMapper();
+		mapper.enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN);
+		mapper.setSerializationInclusion(inclusion);
+		return mapper;
+	}
+
+	private static ObjectMapper getObjectMapper(boolean suppressEmpty) {
+		return suppressEmpty ? objectMapperSuppressEmpty : objectMapper;
 	}
 	
 	/**
@@ -828,29 +839,21 @@ public class JsonDocument {
 	}
 	
 	public String getJsonString(boolean prettyPrint, boolean suppressEmpty) throws JsonProcessingException {
-		if (suppressEmpty) {
-			objectMapper.setSerializationInclusion(Include.NON_EMPTY);
-		} else {
-			objectMapper.setSerializationInclusion(Include.ALWAYS);
-		}
+		ObjectMapper mapper = getObjectMapper(suppressEmpty);
 		if (prettyPrint) {
-			return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
+			return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(rootNode);
 		} else {
-			return objectMapper.writeValueAsString(rootNode);
+			return mapper.writeValueAsString(rootNode);
 		}
 	}
 	
 	public String getJsonString(JsonNode node, boolean prettyPrint, boolean suppressEmpty) throws JsonProcessingException {
-		if (suppressEmpty) {
-			objectMapper.setSerializationInclusion(Include.NON_EMPTY);
-		} else {
-			objectMapper.setSerializationInclusion(Include.ALWAYS);
-		}
+		ObjectMapper mapper = getObjectMapper(suppressEmpty);
 		if (node != null) {
 			if (prettyPrint) {
-				return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(node);
+				return mapper.writerWithDefaultPrettyPrinter().writeValueAsString(node);
 			} else {
-				return objectMapper.writeValueAsString(node);
+				return mapper.writeValueAsString(node);
 			}
 		} else {
 			return "{}";
@@ -1511,6 +1514,8 @@ public class JsonDocument {
 				throw new IllegalArgumentException("Schema content must be provided as String or JsonNode. Currently got object type: " + schemaContent.getClass().getName());
 			}
 			schemaMap.put(schemaId, schemaNode);
+			// a new schema for this id must be compiled again
+			compiledSchemaMap.remove(schemaId);
 		}
 	}
 	
@@ -1524,7 +1529,12 @@ public class JsonDocument {
 		lastValidationReport.clear();
 		JsonNode schemaNode = schemaMap.get(schemaId);
 		if (schemaNode != null) {
-			JsonSchema v = schemaFactory.getSchema(schemaNode);
+			JsonSchema v = compiledSchemaMap.get(schemaId);
+			if (v == null || v.getSchemaNode() != schemaNode) {
+				// not compiled yet or compiled from a schema which has been replaced meanwhile
+				v = schemaFactory.getSchema(schemaNode);
+				compiledSchemaMap.put(schemaId, v);
+			}
 			lastValidationReport = v.validate(rootNode);
 	        return buildValidationReportText(lastValidationReport);
 		} else {

@@ -1,6 +1,7 @@
 package de.jlo.talendcomp.json.streaming;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -67,6 +68,7 @@ public class JsonStreamParser {
 		if (f.exists() == false) {
 			throw new Exception("Input file: " + filePath + " does not exists!");
 		}
+		close();
 		reset();
 		parser = factory.createParser(f);
 	}
@@ -75,12 +77,33 @@ public class JsonStreamParser {
 		currentPathContentMap.clear();
 		expectedPathOccurence.clear();
 		currentLoopIndex = 0;
+		stack.clear();
+		keysToDel.clear();
+		streamEnded = false;
+		firstToken = true;
+		jsonLevel = 0;
+		currLoopPathLevel = -1;
+	}
+
+	/**
+	 * Closes the parser and with it the underlying file or stream.
+	 * Can be called more than once. The parser is also closed when the end of the stream is reached.
+	 */
+	public void close() throws IOException {
+		if (parser != null && parser.isClosed() == false) {
+			parser.close();
+		}
+	}
+
+	public boolean isClosed() {
+		return parser == null || parser.isClosed();
 	}
 	
 	public void setInputStream(InputStream in) throws Exception {
 		if (in == null) {
 			throw new IllegalArgumentException("InputStream cannot be null!");
 		}
+		close();
 		reset();
 		parser = factory.createParser(in);
 	}
@@ -89,6 +112,7 @@ public class JsonStreamParser {
 		if (inputResourceName == null || inputResourceName.trim().isEmpty()) {
 			throw new IllegalArgumentException("Input resource name cannot be null or empty!");
 		}
+		close();
 		reset();
 		if (inputResourceName.startsWith("/") == false) {
 			inputResourceName = "/" + inputResourceName;
@@ -162,6 +186,9 @@ public class JsonStreamParser {
 	public boolean parseStream() throws Exception {
 		if (parser == null) {
 			throw new IllegalArgumentException("Parser not initialized.");
+		}
+		if (streamEnded) {
+			return false;
 		}
 		if (loopPath == null) {
 			throw new IllegalArgumentException("Loop-path not set.");
@@ -255,6 +282,7 @@ public class JsonStreamParser {
 		}
 		if (token == null) {
 			streamEnded = true;
+			close();
 		}
 		return endReached;
 	}

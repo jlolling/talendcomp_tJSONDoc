@@ -10,5 +10,6 @@
    String cid = node.getUniqueName();	
 %>	
 	} // close loop for <%=cid%>
+	<%=cid%>.close();
 	globalMap.put("<%=cid%>_NB_LINE", count_<%=cid%>);
 	globalMap.put("<%=cid%>_NB_LINE_REJECTED", countRejected_<%=cid%>);
