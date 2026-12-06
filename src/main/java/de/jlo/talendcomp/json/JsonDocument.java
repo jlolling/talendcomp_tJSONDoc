@@ -868,7 +868,8 @@ public class JsonDocument {
 		if (filePath == null || filePath.trim().isEmpty()) {
 			throw new IllegalArgumentException("Output file path cannot be null or empty!");
 		}
-		File file = new File(filePath);
+		// absolute file: a plain file name without directory has a parent too (the working dir)
+		File file = new File(filePath).getAbsoluteFile();
 		File dir = file.getParentFile();
 		if (dir.exists() == false) {
 			dir.mkdirs();
@@ -1071,7 +1072,7 @@ public class JsonDocument {
 			ArrayNode arrayNode = (ArrayNode) node;
 			if (arrayIndex < arrayNode.size()) {
 				JsonNode child = arrayNode.get(arrayIndex);
-				if (child.isNull() && isNullable) {
+				if (child.isNull() && isNullable == false) {
 					throw new Exception("ArrayNode: " + node + " contains at index: " + arrayIndex + " a null node but is configured as not nullable.");
 				}
 				return child; 
@@ -1294,7 +1295,7 @@ public class JsonDocument {
 		if (valueNode != null) {
 			if (valueNode.isMissingNode()) {
 				if (missingNodeValue == null || missingNodeValue.trim().isEmpty()) {
-					if (isNullable) {
+					if (isNullable == false) {
 						throw new Exception(currentPath + ": Attribute: " + fieldName + " is missing and configured as not-nullable but the replacement value is also null or empty!");
 					} else {
 						return null;
