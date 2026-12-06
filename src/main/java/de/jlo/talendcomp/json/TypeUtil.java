@@ -23,15 +23,21 @@ import java.text.NumberFormat;
 import java.text.ParseException;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
 import org.apache.commons.lang3.time.FastDateFormat;
 
+import com.fasterxml.jackson.core.Base64Variants;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 public final class TypeUtil {
+	
+	private static final ObjectMapper LIST_MAPPER = new ObjectMapper();
 	
 	private static final Map<String, DecimalFormat> numberformatMap = new HashMap<String, DecimalFormat>();
 	private static final String DEFAULT_DATE_PATTERN = "yyyy-MM-dd'T'HH:mm:ss.SSS";
@@ -378,6 +384,118 @@ public final class TypeUtil {
 		} else {
 			throw new Exception("Node: " + node + " cannot be converted to BigInteger");
 		}
+	}
+
+	/**
+	 * @param value a text with exactly one character
+	 * @return the character or null if the value is null or empty
+	 * @throws Exception if the text has more than one character
+	 */
+	public static Character convertToCharacter(String value) throws Exception {
+		if (value == null || value.isEmpty()) {
+			return null;
+		}
+		if (value.length() > 1) {
+			throw new Exception("Value: " + value + " has more than one character and cannot be converted to Character");
+		}
+		return value.charAt(0);
+	}
+
+	public static Character convertToCharacter(JsonNode node) throws Exception {
+		if (node.isNull() || node.isMissingNode()) {
+			return null;
+		} else if (node.isValueNode()) {
+			return convertToCharacter(node.asText());
+		} else {
+			throw new Exception("Node: " + node + " cannot be converted to Character");
+		}
+	}
+
+	public static Byte convertToByte(String value) throws Exception {
+		BigDecimal n = parseNumber(value);
+		if (n == null) {
+			return null;
+		}
+		try {
+			return n.byteValueExact();
+		} catch (ArithmeticException e) {
+			throw new Exception("Value: " + value + " does not fit into a Byte (has fraction digits or is too large)", e);
+		}
+	}
+
+	public static Byte convertToByte(JsonNode node) throws Exception {
+		if (node.isNumber()) {
+			try {
+				return node.decimalValue().byteValueExact();
+			} catch (ArithmeticException e) {
+				throw new Exception("Node: " + node + " does not fit into a Byte (has fraction digits or is too large)", e);
+			}
+		} else if (node.isTextual()) {
+			return convertToByte(node.asText());
+		} else if (node.isNull() || node.isMissingNode()) {
+			return null;
+		} else {
+			throw new Exception("Node: " + node + " cannot be converted to Byte");
+		}
+	}
+
+	/**
+	 * @param value Base64 encoded binary data (the way Jackson writes byte[])
+	 * @return the decoded bytes or null if value is null or empty
+	 */
+	public static byte[] convertToBytes(String value) throws Exception {
+		if (value == null || value.trim().isEmpty()) {
+			return null;
+		}
+		try {
+			return Base64Variants.getDefaultVariant().decode(value.trim());
+		} catch (IllegalArgumentException e) {
+			throw new Exception("Value is not valid Base64 and cannot be converted to byte[]: " + e.getMessage(), e);
+		}
+	}
+
+	public static byte[] convertToBytes(JsonNode node) throws Exception {
+		if (node.isNull() || node.isMissingNode()) {
+			return null;
+		} else if (node.isBinary()) {
+			return node.binaryValue();
+		} else if (node.isTextual()) {
+			return convertToBytes(node.asText());
+		} else {
+			throw new Exception("Node: " + node + " cannot be converted to byte[] (expected a Base64 text)");
+		}
+	}
+
+	/**
+	 * @param node a json array
+	 * @return the array as list of plain java values (String, Integer, Long, Double, Boolean, null, List, Map)
+	 */
+	public static List<Object> convertToList(JsonNode node) throws Exception {
+		if (node.isNull() || node.isMissingNode()) {
+			return null;
+		} else if (node.isArray()) {
+			return LIST_MAPPER.convertValue(node, new TypeReference<List<Object>>() {});
+		} else {
+			throw new Exception("Node: " + node + " is not an array and cannot be converted to List");
+		}
+	}
+
+	/**
+	 * @param value the json text of an array
+	 */
+	public static List<Object> convertToList(String value) throws Exception {
+		if (value == null || value.trim().isEmpty()) {
+			return null;
+		}
+		return convertToList(LIST_MAPPER.readTree(value));
+	}
+
+	/**
+	 * Values from the JsonStreamParser are text (json text for objects and arrays).
+	 * @return the value as it is
+	 */
+	public static Object convertToObject(String value) throws Exception {
+		return value;
 	}
 
 	public static double roundScale(double value, int scale) {

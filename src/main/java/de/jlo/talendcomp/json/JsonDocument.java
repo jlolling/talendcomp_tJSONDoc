@@ -1364,6 +1364,153 @@ public class JsonDocument {
 		}
 	}
 
+	private interface NodeConverter<T> {
+		T convert(JsonNode node) throws Exception;
+	}
+
+	private <T> T getValueAs(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, T missingNodeValue, NodeConverter<T> converter) throws Exception {
+		JsonNode valueNode = getValueNode(node, fieldName, isNullable, allowMissing);
+		if (valueNode != null) {
+			if (valueNode.isMissingNode()) {
+				if (isNullable == false && missingNodeValue == null) {
+					throw new Exception(currentPath + ": Attribute: " + fieldName + " is missing and configured as not-nullable but the replacement value is also null!");
+				} else {
+					return missingNodeValue;
+				}
+			}
+			try {
+				return converter.convert(valueNode);
+			} catch (Exception e) {
+				throw new Exception("Convert attribute: " + fieldName + " failed.", e);
+			}
+		} else {
+			return null;
+		}
+	}
+
+	public JsonNode getValueAsObject(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, Object dummy) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsObject(oneNode, ".", isNullable, allowMissing, dummy);
+	}
+
+	public Character getValueAsCharacter(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, Character missingNodeValue) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsCharacter(oneNode, ".", isNullable, allowMissing, missingNodeValue);
+	}
+
+	public Character getValueAsCharacter(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, Character missingNodeValue) throws Exception {
+		return getValueAs(node, fieldName, isNullable, allowMissing, missingNodeValue, TypeUtil::convertToCharacter);
+	}
+
+	public Byte getValueAsByte(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, Byte missingNodeValue) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsByte(oneNode, ".", isNullable, allowMissing, missingNodeValue);
+	}
+
+	public Byte getValueAsByte(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, Byte missingNodeValue) throws Exception {
+		return getValueAs(node, fieldName, isNullable, allowMissing, missingNodeValue, TypeUtil::convertToByte);
+	}
+
+	/**
+	 * For Talend columns of type byte[]: the json value must be a Base64 text
+	 */
+	public byte[] getValueAsBytes(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, byte[] missingNodeValue) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsBytes(oneNode, ".", isNullable, allowMissing, missingNodeValue);
+	}
+
+	public byte[] getValueAsBytes(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, byte[] missingNodeValue) throws Exception {
+		return getValueAs(node, fieldName, isNullable, allowMissing, missingNodeValue, TypeUtil::convertToBytes);
+	}
+
+	/**
+	 * For Talend columns of type List: the json value must be an array
+	 */
+	public List<Object> getValueAsList(JsonNode node, int arrayIndex, boolean isNullable, boolean allowMissing, List<Object> missingNodeValue) throws Exception {
+		JsonNode oneNode = getNodeFromArray(node, arrayIndex, isNullable, allowMissing);
+		return getValueAsList(oneNode, ".", isNullable, allowMissing, missingNodeValue);
+	}
+
+	public List<Object> getValueAsList(JsonNode node, String fieldName, boolean isNullable, boolean allowMissing, List<Object> missingNodeValue) throws Exception {
+		return getValueAs(node, fieldName, isNullable, allowMissing, missingNodeValue, TypeUtil::convertToList);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Character value) {
+		return setValue(node, fieldName, value, false);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Character value, boolean omitAttrIfNullValue) {
+		if (omitAttrIfNullValue && value == null) {
+			return node;
+		}
+		node.put(fieldName, value != null ? String.valueOf(value) : null);
+		return node;
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Byte value) {
+		return setValue(node, fieldName, value, false);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Byte value, boolean omitAttrIfNullValue) {
+		if (omitAttrIfNullValue && value == null) {
+			return node;
+		}
+		node.put(fieldName, value != null ? Integer.valueOf(value.intValue()) : null);
+		return node;
+	}
+
+	/**
+	 * Writes the bytes as Base64 text
+	 */
+	public ObjectNode setValue(ObjectNode node, String fieldName, byte[] value) {
+		return setValue(node, fieldName, value, false);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, byte[] value, boolean omitAttrIfNullValue) {
+		if (omitAttrIfNullValue && value == null) {
+			return node;
+		}
+		node.put(fieldName, value);
+		return node;
+	}
+
+	/**
+	 * Writes any other value: JsonNode as it is, List as array, Map as object, others as Jackson would serialize them
+	 */
+	public ObjectNode setValue(ObjectNode node, String fieldName, Object value) {
+		return setValue(node, fieldName, value, false);
+	}
+
+	public ObjectNode setValue(ObjectNode node, String fieldName, Object value, boolean omitAttrIfNullValue) {
+		if (omitAttrIfNullValue && value == null) {
+			return node;
+		}
+		node.set(fieldName, toJsonNode(value));
+		return node;
+	}
+
+	/**
+	 * Adds a value of any type to the array, null is added as json null
+	 */
+	public ArrayNode addValue(ArrayNode arrayNode, Object value) {
+		arrayNode.add(toJsonNode(value));
+		return arrayNode;
+	}
+
+	private static JsonNode toJsonNode(Object value) {
+		if (value == null) {
+			return NullNode.getInstance();
+		} else if (value instanceof JsonNode) {
+			return (JsonNode) value;
+		} else if (value instanceof Character) {
+			return objectMapper.getNodeFactory().textNode(String.valueOf(value));
+		} else if (value instanceof Byte) {
+			return objectMapper.getNodeFactory().numberNode(((Byte) value).intValue());
+		} else {
+			return objectMapper.valueToTree(value);
+		}
+	}
+
 	public static String escape(String value) {
 		if (value == null) {
 			return null;
