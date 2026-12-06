@@ -1002,7 +1002,17 @@ public class JsonDocument {
 		return sb.toString();
 	}
 	
-	private void collectNodes(JsonNode node, List<JsonNode> result, boolean unique) {
+	/**
+	 * Adds the node to the result, if unique is set only if there is not already an equal node.
+	 * @param seen the nodes already added (only used if unique), a hash set instead of List.contains for large arrays
+	 */
+	private static void addNode(JsonNode node, List<JsonNode> result, Set<JsonNode> seen) {
+		if (seen == null || seen.add(node)) {
+			result.add(node);
+		}
+	}
+
+	private void collectNodes(JsonNode node, List<JsonNode> result, Set<JsonNode> seen) {
 		if (node instanceof ArrayNode) {
 			ArrayNode arrayNode = (ArrayNode) node;
 			// because the search returns an array within an array
@@ -1011,21 +1021,13 @@ public class JsonDocument {
 			// check if we have an array made of arrays
 			for (JsonNode childNode : arrayNode) {
 				if (childNode instanceof ArrayNode) {
-					collectNodes(childNode, result, unique);
+					collectNodes(childNode, result, seen);
 				} else {
-					if (unique == false || result.contains(childNode) == false) {
-						result.add(childNode);
-					}
+					addNode(childNode, result, seen);
 				}
 			}
-		} else if (node instanceof ObjectNode) {
-			if (unique == false || result.contains(node) == false) {
-				result.add(node);
-			}
-		} else if (node instanceof ValueNode) {
-			if (unique == false || result.contains(node) == false) {
-				result.add(node);
-			}
+		} else if (node instanceof ObjectNode || node instanceof ValueNode) {
+			addNode(node, result, seen);
 		}
 	}
 	
@@ -1034,25 +1036,13 @@ public class JsonDocument {
 			return getArrayValuesAsList(node, unique);
 		}
 		List<JsonNode> result = new ArrayList<JsonNode>();
+		Set<JsonNode> seen = unique ? new HashSet<JsonNode>() : null;
 		if (node instanceof ArrayNode) {
-			ArrayNode arrayNode = (ArrayNode) node;
-			// because the search returns an array within an array
-			// if we have more than one array (with a search over more than one elements) within the loop
-			// we must uncover an additional array
-			// check if we have an array made of arrays
-			for (JsonNode childNode : arrayNode) {
-				if (unique == false || result.contains(childNode) == false) {
-					result.add(childNode);
-				}
+			for (JsonNode childNode : node) {
+				addNode(childNode, result, seen);
 			}
-		} else if (node instanceof ObjectNode) {
-			if (unique == false || result.contains(node) == false) {
-				result.add(node);
-			}
-		} else if (node instanceof ValueNode) {
-			if (unique == false || result.contains(node) == false) {
-				result.add(node);
-			}
+		} else if (node instanceof ObjectNode || node instanceof ValueNode) {
+			addNode(node, result, seen);
 		}
 		return result;
 	}
@@ -1063,7 +1053,7 @@ public class JsonDocument {
 	
 	public List<JsonNode> getArrayValuesAsList(JsonNode node, boolean unique) {
 		List<JsonNode> result = new ArrayList<JsonNode>();
-		collectNodes(node, result, unique);
+		collectNodes(node, result, unique ? new HashSet<JsonNode>() : null);
 		return result;
 	}
 	

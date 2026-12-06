@@ -18,9 +18,11 @@ package de.jlo.talendcomp.json.ops;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -224,7 +226,7 @@ public class Diff {
 			parentPath = "$";
 		}
 		if (listDiffs == null) {
-			listDiffs = new ArrayList<Difference>();
+			listDiffs = new DiffList();
 		}
 		if (reference instanceof ObjectNode) {
 			ObjectNode rn = (ObjectNode) reference;
@@ -282,22 +284,8 @@ public class Diff {
 						String newParentPath = parentPath + "." + entry.getKey();
 						if (containsDiff(listDiffs, newParentPath) == false) {
 							if (rn.has(entry.getKey())) {
-								JsonNode rnValue = rn.get(entry.getKey());
-								if (Util.isNull(entry.getValue(), takeEmptyLikeNull) == false && Util.isNull(rnValue, takeEmptyLikeNull) == false) {
-									findDifference(newParentPath, rnValue, entry.getValue(), listDiffs);
-								} else if (Util.isNull(rnValue, takeEmptyLikeNull) == false && Util.isNull(entry.getValue(), takeEmptyLikeNull)) {
-									Difference diff = new Difference();
-									diff.setJsonPath(newParentPath);
-									diff.setRefValue(rnValue);
-									diff.setTestValue(NullNode.getInstance());
-									listDiffs.add(diff);
-								} else if (Util.isNull(rnValue, takeEmptyLikeNull) && Util.isNull(entry.getValue(), takeEmptyLikeNull) == false) {
-									Difference diff = new Difference();
-									diff.setJsonPath(newParentPath);
-									diff.setRefValue(NullNode.getInstance());
-									diff.setTestValue(entry.getValue());
-									listDiffs.add(diff);
-								}
+								// fields existing in both nodes are already compared completely in the pass ref->test,
+								// comparing them again here would double the work on every nesting level
 							} else {
 								if (takeEmptyLikeNull) {
 									if (Util.isNull(rn.get(entry.getKey()), takeEmptyLikeNull) == false || Util.isNull(entry.getValue(), takeEmptyLikeNull) == false) {
@@ -430,8 +418,30 @@ public class Diff {
 		return listDiffs;
 	}
 	
+	/**
+	 * A list of differences which also knows their paths to check fast for an existing difference
+	 */
+	private static class DiffList extends ArrayList<Difference> {
+
+		private static final long serialVersionUID = 1L;
+		private final Set<String> paths = new HashSet<String>();
+
+		@Override
+		public boolean add(Difference diff) {
+			paths.add(diff.getJsonPath());
+			return super.add(diff);
+		}
+
+		boolean containsPath(String path) {
+			return paths.contains(path);
+		}
+
+	}
+
 	private boolean containsDiff(List<Difference> listDiff, Object test) {
-		if (test instanceof String) {
+		if (test instanceof String && listDiff instanceof DiffList) {
+			return ((DiffList) listDiff).containsPath((String) test);
+		} else if (test instanceof String) {
 			for (Difference diff : listDiff) {
 				if (((String) test).equals(diff.jsonPath)) {
 					return true;
