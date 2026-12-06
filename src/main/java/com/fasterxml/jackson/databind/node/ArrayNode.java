@@ -1,22 +1,18 @@
 package com.fasterxml.jackson.databind.node;
 
-import com.fasterxml.jackson.annotation.JsonInclude.Include;
-import com.fasterxml.jackson.core.*;
-import com.fasterxml.jackson.core.type.WritableTypeId;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.JsonSerializable;
-import com.fasterxml.jackson.databind.SerializerProvider;
-import com.fasterxml.jackson.databind.jsontype.TypeSerializer;
-import com.fasterxml.jackson.databind.util.RawValue;
-
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.Iterator;
-import java.util.List;
+import java.util.*;
+
+import com.fasterxml.jackson.annotation.JsonInclude.Include;
+import com.fasterxml.jackson.core.*;
+import com.fasterxml.jackson.core.type.WritableTypeId;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.jsontype.TypeSerializer;
+import com.fasterxml.jackson.databind.util.RawValue;
 
 /**
  * Node class that represents Arrays mapped from JSON content.
@@ -49,7 +45,8 @@ public class ArrayNode
      */
     public ArrayNode(JsonNodeFactory nf, List<JsonNode> children) {
         super(nf);
-        _children = children;
+        _children = Objects.requireNonNull(children,
+                "Must not pass `null` for 'children' argument");
     }
 
     @Override
@@ -62,12 +59,155 @@ public class ArrayNode
     @Override
     public ArrayNode deepCopy()
     {
-        ArrayNode ret = new ArrayNode(_nodeFactory);
-
+        ArrayNode ret = arrayNode(_children.size());
         for (JsonNode element: _children)
             ret._children.add(element.deepCopy());
 
         return ret;
+    }
+
+    /*
+    /**********************************************************
+    /* Support for withArray()/withObject()
+    /**********************************************************
+     */
+
+    @SuppressWarnings("unchecked")
+    @Deprecated
+    @Override
+    public ObjectNode with(String exprOrProperty) {
+        JsonPointer ptr = _jsonPointerIfValid(exprOrProperty);
+        if (ptr != null) {
+            return withObject(ptr);
+        }
+        return super.with(exprOrProperty); // to give failure
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public ArrayNode withArray(String exprOrProperty)
+    {
+        JsonPointer ptr = _jsonPointerIfValid(exprOrProperty);
+        if (ptr != null) {
+            return withArray(ptr);
+        }
+        return super.withArray(exprOrProperty); // to give failure
+    }
+
+    @Override
+    protected ObjectNode _withObject(JsonPointer origPtr,
+            JsonPointer currentPtr,
+            OverwriteMode overwriteMode, boolean preferIndex)
+    {
+        if (currentPtr.matches()) {
+            // Cannot return, not an ObjectNode so:
+            return null;
+        }
+        JsonNode n = _at(currentPtr);
+        // If there's a path, follow it
+        if ((n != null) && (n instanceof BaseJsonNode)) {
+            ObjectNode found = ((BaseJsonNode) n)._withObject(origPtr, currentPtr.tail(),
+                    overwriteMode, preferIndex);
+            if (found != null) {
+                return found;
+            }
+            // Ok no; must replace if allowed to
+            _withXxxVerifyReplace(origPtr, currentPtr, overwriteMode, preferIndex, n);
+        }
+        // Either way; must replace or add a new property
+        return _withObjectAddTailElement(currentPtr, preferIndex);
+    }
+
+    @Override
+    protected ArrayNode _withArray(JsonPointer origPtr,
+            JsonPointer currentPtr,
+            OverwriteMode overwriteMode, boolean preferIndex)
+    {
+        if (currentPtr.matches()) {
+            return this;
+        }
+        JsonNode n = _at(currentPtr);
+        // If there's a path, follow it
+        if ((n != null) && (n instanceof BaseJsonNode)) {
+            ArrayNode found = ((BaseJsonNode) n)._withArray(origPtr, currentPtr.tail(),
+                    overwriteMode, preferIndex);
+            if (found != null) {
+                return found;
+            }
+            // Ok no; must replace if allowed to
+            _withXxxVerifyReplace(origPtr, currentPtr, overwriteMode, preferIndex, n);
+        }
+        // Either way; must replace or add a new property
+        return _withArrayAddTailElement(currentPtr, preferIndex);
+    }
+
+    protected ObjectNode _withObjectAddTailElement(JsonPointer tail, boolean preferIndex)
+    {
+        final int index = tail.getMatchingIndex();
+        if (index < 0) {
+            return null;
+        }
+
+        tail = tail.tail();
+
+        // First: did we complete traversal? If so, easy, we got our result
+        if (tail.matches()) {
+            ObjectNode result = this.objectNode();
+            _withXxxSetArrayElement(index, result);
+            return result;
+        }
+
+        // Otherwise, do we want Array or Object
+        if (preferIndex && tail.mayMatchElement()) { // array!
+            ArrayNode next = this.arrayNode();
+            _withXxxSetArrayElement(index, next);
+            return next._withObjectAddTailElement(tail, preferIndex);
+        }
+        ObjectNode next = this.objectNode();
+        _withXxxSetArrayElement(index, next);
+        return next._withObjectAddTailProperty(tail, preferIndex);
+    }
+
+    protected ArrayNode _withArrayAddTailElement(JsonPointer tail, boolean preferIndex)
+    {
+        final int index = tail.getMatchingIndex();
+        if (index < 0) {
+            return null;
+        }
+        tail = tail.tail();
+
+        // First: did we complete traversal? If so, easy, we got our result
+        if (tail.matches()) {
+            ArrayNode result = this.arrayNode();
+            _withXxxSetArrayElement(index, result);
+            return result;
+        }
+
+        // Otherwise, do we want Array or Object
+        if (preferIndex && tail.mayMatchElement()) { // array!
+            ArrayNode next = this.arrayNode();
+            _withXxxSetArrayElement(index, next);
+            return next._withArrayAddTailElement(tail, preferIndex);
+        }
+        ObjectNode next = this.objectNode();
+        _withXxxSetArrayElement(index, next);
+        return next._withArrayAddTailProperty(tail, preferIndex);
+    }
+
+    protected void _withXxxSetArrayElement(int index, JsonNode value) {
+        // 27-Jul-2022, tatu: Let's make it less likely anyone OOMs by
+        //    humongous index...
+        if (index >= size()) {
+            final int max = _nodeFactory.getMaxElementIndexForInsert();
+            if (index > max) {
+                _reportWrongNodeOperation("Too big Array index (%d; max %d) to use for insert with `JsonPointer`",
+                        index, max);
+            }
+            while (index >= this.size()) {
+                addNull();
+            }
+        }
+        set(index, value);
     }
 
     /*
@@ -107,9 +247,16 @@ public class ArrayNode
     @Override // since 2.10
     public boolean isEmpty() { return _children.isEmpty(); }
 
+    /**
+     * {@inheritDoc}
+     *<p>
+     * NOTE: actual underlying implementation returns {@link java.util.ListIterator}
+     * from {@link java.util.List#listIterator()} that contains elements, since Jackson 2.18
+     * (before was only generic {@link java.util.Iterator}).
+     */
     @Override
     public Iterator<JsonNode> elements() {
-        return _children.iterator();
+        return _children.listIterator();
     }
 
     @Override
@@ -171,45 +318,21 @@ public class ArrayNode
      */
 
     @Override
-    public void serialize(JsonGenerator f, SerializerProvider provider) throws IOException
+    public void serialize(JsonGenerator g, SerializerProvider provider) throws IOException
     {
         final List<JsonNode> c = _children;
         final int size = c.size();
-        f.writeStartArray(this, size);
+        g.writeStartArray(this, size);
         /* jlolling: added to enable suppress render null values */
-        boolean ignoreNull = false;
-        if (provider != null) {
-            Include valueInclude = provider.getConfig().getDefaultPropertyInclusion().getValueInclusion();
-            ignoreNull = valueInclude.equals(Include.NON_EMPTY) || valueInclude.equals(Include.NON_NULL) || valueInclude.equals(Include.NON_ABSENT);
-        }
-
+        final boolean ignoreNull = jloIgnoreNull(provider);
         for (int i = 0; i < size; ++i) { // we'll typically have array list
-            JsonNode n = c.get(i);
-
-            /* jlolling: added to enable suppress render null values */
-        	if (ignoreNull) {
-           		if (n.getNodeType() == JsonNodeType.NULL || n.getNodeType() == JsonNodeType.MISSING) {
-            		continue;
-        		} else if (n.isObject()) {
-        			if (n.size() == 0) {
-        				continue; // if the ObjectNode has no attributes: skip it
-        			}
-        		} else if (n.isArray()) {
-        			ArrayNode arrayNode = (ArrayNode) n;
-        			if (arrayNode.size() == 0) {
-        				continue;
-        			}
-        		}
- 			}
-
-            // For now, assuming it's either BaseJsonNode, JsonSerializable
-            if (n instanceof BaseJsonNode) {
-                ((BaseJsonNode) n).serialize(f, provider);
-            } else {
-                ((JsonSerializable) n).serialize(f, provider);
+            JsonNode value = c.get(i);
+            if (ignoreNull && jloSkip(value)) {
+                continue;
             }
+            value.serialize(g, provider);
         }
-        f.writeEndArray();
+        g.writeEndArray();
     }
 
     @Override
@@ -1102,5 +1225,25 @@ public class ArrayNode
             _children.add(index, node);
         }
         return this;
+    }
+
+    /* jlolling: added to enable suppress render null values and empty containers
+     * if the mapper is configured with inclusion NON_NULL, NON_ABSENT or NON_EMPTY */
+    static boolean jloIgnoreNull(SerializerProvider provider) {
+        if (provider == null) {
+            return false;
+        }
+        Include valueInclude = provider.getConfig().getDefaultPropertyInclusion().getValueInclusion();
+        return valueInclude == Include.NON_EMPTY || valueInclude == Include.NON_NULL || valueInclude == Include.NON_ABSENT;
+    }
+
+    /* jlolling: true if the node must be skipped when null values are suppressed */
+    static boolean jloSkip(JsonNode n) {
+        if (n.getNodeType() == JsonNodeType.NULL || n.getNodeType() == JsonNodeType.MISSING) {
+            return true; // if the node is null replacement: skip it
+        } else if (n.isObject() || n.isArray()) {
+            return n.size() == 0; // if the container has no elements: skip it
+        }
+        return false;
     }
 }

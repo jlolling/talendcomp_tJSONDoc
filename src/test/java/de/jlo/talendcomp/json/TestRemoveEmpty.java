@@ -1,6 +1,7 @@
 package de.jlo.talendcomp.json;
 
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
 import org.junit.Test;
@@ -110,6 +111,18 @@ public class TestRemoveEmpty {
 		JsonNode a21 = doc2.getNode("$.a2");
 		assertNotNull(a2);
 		assertNull(a21);
+	}
+
+	@Test
+	public void testRemoveEmptyNestedExact() throws Exception {
+		// checks the patched ObjectNode/ArrayNode serialisation (keep in sync with the Jackson version)
+		String json = "{\"a\":1,\"n\":null,\"o\":{},\"arr\":[null,{},[],2,{\"x\":null,\"y\":\"v\"}],\"e\":[],\"deep\":{\"z\":[null]}}";
+		JsonDocument doc = new JsonDocument(json);
+		assertEquals("{\"a\":1,\"arr\":[2,{\"y\":\"v\"}],\"deep\":{\"z\":[]}}", doc.getJsonString(false, true));
+		// without suppression everything stays
+		assertEquals(json, doc.getJsonString(false, false));
+		// pretty print uses the same serialisation
+		assertEquals(new JsonDocument(doc.getJsonString(false, true)).getRootNode(), new JsonDocument(doc.getJsonString(true, true)).getRootNode());
 	}
 
 }
