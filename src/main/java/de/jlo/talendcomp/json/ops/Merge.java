@@ -249,8 +249,8 @@ public class Merge {
 		if (node1 == null || node2 == null) {
 			return false;
 		}
-		if (node1.equals(node2)) {
-			return false; // prevent self assignment
+		if (node1 == node2) {
+			return false; // prevent self assignment (same object, not only equal content)
 		}
 		JsonNode key1 = sourceDoc.getNode(node1, sourceIdentifier);
 		if (key1 == null && dieIfSourceKeyNotExists) {

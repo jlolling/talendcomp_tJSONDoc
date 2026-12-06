@@ -15,14 +15,11 @@
  */
 package de.jlo.talendcomp.json.ops;
 
-import java.math.BigDecimal;
-import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -46,12 +43,6 @@ public class Diff {
 	private String testJsonPath = null;
 	private List<Difference> result = null;
 	private String rootArraySortAttribute = null;
-	private NumberFormat nf = null;
-	
-	public Diff() {
-		nf = NumberFormat.getInstance(Locale.UK);
-		nf.setGroupingUsed(false);
-	}
 
 	/**
 	 * A class describing one difference between 2 JsonNodes
@@ -166,7 +157,7 @@ public class Diff {
 		} else {
 			testNode = testDoc.getRootNode();
 		}
-		return findDifference(null, refNode, testNode, null);
+		return findDifferenceOfResolvedNodes(refNode, testNode);
 	}
 
 	/**
@@ -204,9 +195,30 @@ public class Diff {
 		} else {
 			testNode = testDoc.getRootNode();
 		}
-		return findDifference(null, refNode, testNode, null);
+		return findDifferenceOfResolvedNodes(refNode, testNode);
 	}
 	
+	/**
+	 * Compares the nodes found by the json paths.
+	 * A path that does not exist (or points to null) gives a null node here.
+	 * If only one side is null, this is a difference at the root of the comparison.
+	 */
+	private List<Difference> findDifferenceOfResolvedNodes(JsonNode refNode, JsonNode testNode) {
+		if (refNode == null || testNode == null) {
+			List<Difference> listDiffs = new ArrayList<Difference>();
+			if (refNode != null || testNode != null) {
+				Difference diff = new Difference();
+				diff.setJsonPath("$");
+				diff.setRefValue(refNode != null ? refNode : NullNode.getInstance());
+				diff.setTestValue(testNode != null ? testNode : NullNode.getInstance());
+				listDiffs.add(diff);
+			}
+			result = listDiffs;
+			return listDiffs;
+		}
+		return findDifference(null, refNode, testNode, null);
+	}
+
 	private List<Difference> findDifference(String parentPath, JsonNode reference, JsonNode test, List<Difference> listDiffs) {
 		if (parentPath == null) {
 			parentPath = "$";
@@ -362,9 +374,9 @@ public class Diff {
 						if (containsDiff(listDiffs, newParentPath) == false) {
 							JsonNode tvn = testNodeList.get(i);
 							if (i < refNodeList.size()) {
-								JsonNode rvn = testNodeList.get(i);
-								if (ignoreArrayIndex && rvn instanceof ValueNode) {
-									if (containsNode(testNodeList, rvn) == false) {
+								JsonNode rvn = refNodeList.get(i);
+								if (ignoreArrayIndex && tvn instanceof ValueNode) {
+									if (containsNode(refNodeList, tvn) == false) {
 										findDifference(newParentPath, rvn, tvn, listDiffs);
 									}
 								} else {
@@ -443,11 +455,6 @@ public class Diff {
 			return "missing";
 		} else if (n.isNull()) {
 			return "null";
-		} else if (n.isBigDecimal()) {
-			BigDecimal v = n.decimalValue();
-			return nf.format(v.doubleValue());
-		} else if (n.isDouble()) {
-			return nf.format(n.asDouble());
 		} else {
 			return n.toString();
 		}
@@ -455,6 +462,10 @@ public class Diff {
 	
 	private boolean equals(JsonNode n1, JsonNode n2) {
 		if (Util.isNull(n1, takeEmptyLikeNull) == false && Util.isNull(n2, takeEmptyLikeNull) == false) {
+			if (n1.isNumber() && n2.isNumber()) {
+				// compare the exact values: 1 equals 1.0, but 1.23451 differs from 1.23452
+				return n1.decimalValue().compareTo(n2.decimalValue()) == 0;
+			}
 			return toStringValue(n1).equals(toStringValue(n2));
 		} else {
 			return false;

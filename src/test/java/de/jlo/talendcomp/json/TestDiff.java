@@ -387,4 +387,58 @@ public class TestDiff {
 		assertEquals(1, result.size());
 	}
 
+	@Test
+	public void testDiffArraysTestLongerThanRef() throws Exception {
+		List<Diff.Difference> result = new Diff().findDifference("[1,2]", "[9,8,7]");
+		assertEquals(result.toString(), 3, result.size());
+		assertEquals("$[0]", result.get(0).getJsonPath());
+		assertEquals("9", result.get(0).getTestValue().toString());
+		assertEquals("1", result.get(0).getRefValue().toString());
+	}
+
+	@Test
+	public void testDiffArraysTestLongerThanRefIgnoreIndex() throws Exception {
+		Diff comp = new Diff();
+		comp.setIgnoreArrayIndex(true);
+		List<Diff.Difference> result = comp.findDifference("[\"a\",\"b\"]", "[\"b\",\"a\",\"c\"]");
+		assertEquals(result.toString(), 1, result.size());
+		assertEquals("$[2]", result.get(0).getJsonPath());
+	}
+
+	@Test
+	public void testDiffDecimalPrecision() throws Exception {
+		assertEquals(1, new Diff().findDifference("{\"a\":1.23451}", "{\"a\":1.23452}").size());
+		assertEquals(1, new Diff().findDifference("{\"a\":0.0001}", "{\"a\":0.0004}").size());
+	}
+
+	@Test
+	public void testDiffNumbersEqualValue() throws Exception {
+		assertEquals(0, new Diff().findDifference("{\"a\":1, \"b\":2.50}", "{\"a\":1.0, \"b\":2.5}").size());
+	}
+
+	@Test
+	public void testDiffMissingRefPath() throws Exception {
+		List<Diff.Difference> result = new Diff().findDifference("{\"a\":1}", "$.x", "{\"x\":2}", "$.x");
+		assertEquals(result.toString(), 1, result.size());
+		assertEquals("$", result.get(0).getJsonPath());
+		assertEquals("null", result.get(0).getRefValue().toString());
+		assertEquals("2", result.get(0).getTestValue().toString());
+	}
+
+	@Test
+	public void testDiffMissingTestPathViaExecuteDiff() throws Exception {
+		Diff comp = new Diff();
+		comp.setReferenceNode("{\"x\":{\"b\":1}}");
+		comp.setRefJsonPath("$.x");
+		comp.setTestNode("{\"y\":{\"b\":1}}");
+		comp.setTestJsonPath("$.x");
+		comp.executeDiff();
+		assertEquals(1, comp.getCountDifferences());
+	}
+
+	@Test
+	public void testDiffBothPathsMissing() throws Exception {
+		assertEquals(0, new Diff().findDifference("{\"a\":1}", "$.x", "{\"a\":2}", "$.x").size());
+	}
+
 }

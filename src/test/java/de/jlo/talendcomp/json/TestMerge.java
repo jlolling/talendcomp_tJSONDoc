@@ -323,4 +323,19 @@ public class TestMerge {
 		assertEquals(expectedDoc.getRootNode(), targetDoc.getRootNode());
 	}
 
+	@Test
+	public void testMergeSourceAndTargetWithEqualContent() throws Exception {
+		Merge m = new Merge();
+		m.setSourceNode("[{\"id\":1}]");
+		m.setTargetNode("[{\"id\":1}]");
+		m.setSourceLoopPath("$[*]");
+		m.setTargetLoopPath("$[*]");
+		m.setSourceIdentifier("id");
+		m.setTargetIdentifier("id");
+		m.setTargetMountAttribute("child", true, true);
+		m.executeMerge();
+		assertEquals(1, m.getCountAssigned());
+		assertEquals(new JsonDocument("[{\"id\":1,\"child\":[{\"id\":1}]}]").getRootNode(), m.getTargetNode());
+	}
+
 }
