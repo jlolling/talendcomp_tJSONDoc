@@ -15,8 +15,10 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.node.TextNode;
 
 public class JsonStreamParser {
@@ -34,6 +36,7 @@ public class JsonStreamParser {
 	private List<String> keysToDel = new ArrayList<String>();
 	private boolean streamEnded = false;
 	private ObjectMapper objectMapper = new ObjectMapper();
+	private ObjectReader stringLiteralReader = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 	private boolean firstToken = true;
 	private int jsonLevel = 0;
 	private int currLoopPathLevel = -1;
@@ -441,7 +444,16 @@ public class JsonStreamParser {
 			if ("null".equals(value)) {
 				return null;
 			}
-			if (value.startsWith("\"") && value.endsWith("\"")) {
+			if (value.length() > 1 && value.startsWith("\"") && value.endsWith("\"")) {
+				try {
+					// a single JSON string literal: decode the escape sequences (\", \\, \n, \\uXXXX ...)
+					JsonNode node = stringLiteralReader.readTree(value);
+					if (node != null && node.isTextual()) {
+						return node.textValue();
+					}
+				} catch (JsonProcessingException e) {
+					// not one string literal but e.g. a list of values "a","b"
+				}
 				value = value.substring(1, value.length() - 1);
 			}
 			return value;

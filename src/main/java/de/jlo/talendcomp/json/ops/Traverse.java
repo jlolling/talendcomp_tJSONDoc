@@ -135,14 +135,20 @@ public class Traverse {
 					traverse(child, valueList, childPath);
 				}
 			} else if (node instanceof ValueNode && excludeValues == false) {
-				if (node.isTextual()) {
+				if (node.isNull()) {
+					value.setValue(null);
+				} else if (node.isTextual()) {
 					value.setValue(node.asText());
 				} else if (node.isIntegralNumber()) {
-					value.setValue(node.asLong());
+					if (node.canConvertToLong()) {
+						value.setValue(node.asLong());
+					} else {
+						value.setValue(node.bigIntegerValue());
+					}
 				} else if (node.isDouble()) {
 					value.setValue(node.asDouble());
 				} else if (node.isBigDecimal()) {
-					value.setValue(node.asDouble());
+					value.setValue(node.decimalValue());
 				} else if (node.isBoolean()) {
 					value.setValue(node.asBoolean());
 				} else {
