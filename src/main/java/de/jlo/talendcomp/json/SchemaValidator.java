@@ -16,40 +16,46 @@
 package de.jlo.talendcomp.json;
 
 import java.net.URI;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.networknt.schema.JsonSchema;
 import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SpecVersion;
+import com.networknt.schema.SpecVersion.VersionFlag;
+import com.networknt.schema.SpecVersionDetector;
 import com.networknt.schema.ValidationMessage;
 
 public class SchemaValidator {
-	
-	private String uriString = null;
-	private String schemaContent = null;
-	private JsonNode schemaNode = null;
+
+	private final String uriString;
+	private final String schemaContent;
+	private volatile JsonSchema schema = null;
 	private Set<ValidationMessage> lastValidationReport = new HashSet<>();
-	private static final Map<String, JsonSchemaFactory> schemaFactoryMap = new HashMap<>();
-	private static final String SCHEMA_VERSION_201909 = "https://json-schema.org/draft/2019-09/schema";
-	private static final String SCHEMA_VERSION_07 = "http://json-schema.org/draft-07/schema";
-	private static final String SCHEMA_VERSION_06 = "http://json-schema.org/draft-06/schema";
-	private static final String SCHEMA_VERSION_04 = "http://json-schema.org/draft-04/schema";
-	
+	private static final Map<VersionFlag, JsonSchemaFactory> schemaFactoryMap = new ConcurrentHashMap<>();
+
+	/**
+	 * @param uri the base uri of the schema to resolve relative references, can be null
+	 * @param schemaContent the json schema as text
+	 */
 	public SchemaValidator(String uri, String schemaContent) {
+		if (schemaContent == null || schemaContent.trim().isEmpty()) {
+			throw new IllegalArgumentException("schemaContent cannot be null or empty");
+		}
 		this.uriString = uri;
 		this.schemaContent = schemaContent;
 	}
-	
-	
-	
+
+	public SchemaValidator(String schemaContent) {
+		this(null, schemaContent);
+	}
+
 	/**
 	 * Build a summary text from the report.
 	 * @param report
-	 * @return
+	 * @return the text or null if the report is empty
 	 */
 	public static String buildValidationReportText(Set<ValidationMessage> report) {
 		if (report.isEmpty()) {
@@ -66,47 +72,54 @@ public class SchemaValidator {
 		}
 	}
 
+	/**
+	 * Returns the factory fitting to the version in the attribute $schema
+	 * (draft-04, draft-06, draft-07, 2019-09, 2020-12; http or https, with or without trailing #).
+	 * A schema without $schema is handled as draft-04.
+	 * @param schemaNode the schema
+	 * @return the factory
+	 * @throws Exception if the $schema value is not a known schema version
+	 */
 	public static JsonSchemaFactory getJsonSchemaFactoryInstance(JsonNode schemaNode) throws Exception {
-		JsonNode schemaVersion = schemaNode.get("$schema");
-		String uri = schemaVersion.asText();
-		JsonSchemaFactory factory = schemaFactoryMap.get(uri);
-		if (factory == null) {
-			if (uri.startsWith(SCHEMA_VERSION_04)) {
-				factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V4);
-				schemaFactoryMap.put(uri, factory);
-			} else if (uri.startsWith(SCHEMA_VERSION_06)) {
-				factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V6);
-				schemaFactoryMap.put(uri, factory);
-			} else if (uri.startsWith(SCHEMA_VERSION_07)) {
-				factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V7);
-				schemaFactoryMap.put(uri, factory);
-			} else if (uri.startsWith(SCHEMA_VERSION_201909)) {
-				factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V201909);
-				schemaFactoryMap.put(uri, factory);
-			} else {
-				throw new Exception("Unknown schema version uri: " + uri);
-			}
+		if (schemaNode == null) {
+			throw new IllegalArgumentException("schemaNode cannot be null");
 		}
-		return factory;
+		VersionFlag version = SpecVersionDetector.detectOptionalVersion(schemaNode).orElse(VersionFlag.V4);
+		return schemaFactoryMap.computeIfAbsent(version, JsonSchemaFactory::getInstance);
 	}
 
 	/**
-	 * validates the current document against a schema
-	 * @param schemaId the id of the json-schema
-	 * @return a set of ValidationMessage, the set is empty if no problems found 
-	 * @throws ProcessingException in case of the validation technical fails
+	 * @return the compiled schema, it will be compiled only once
+	 * @throws Exception if the schema content cannot be parsed or compiled
+	 */
+	public JsonSchema getSchema() throws Exception {
+		JsonSchema s = schema;
+		if (s == null) {
+			JsonNode schemaNode = JsonDocument.parse(schemaContent);
+			JsonSchemaFactory factory = getJsonSchemaFactoryInstance(schemaNode);
+			if (uriString != null && uriString.trim().isEmpty() == false) {
+				s = factory.getSchema(new URI(uriString.trim()), schemaNode);
+			} else {
+				s = factory.getSchema(schemaNode);
+			}
+			schema = s;
+		}
+		return s;
+	}
+
+	/**
+	 * validates the given content against the schema
+	 * @param contentNode the json to validate
+	 * @return the report text or null if no problems found
+	 * @throws Exception in case the validation technically fails
 	 */
 	public String validate(JsonNode contentNode) throws Exception {
-		lastValidationReport.clear();
-		JsonSchemaFactory schemaFactory = getJsonSchemaFactoryInstance(schemaNode);
-		JsonSchema v = schemaFactory.getSchema(new URI(uriString), schemaNode);
-		lastValidationReport = v.validate(contentNode);
-        return buildValidationReportText(lastValidationReport);
+		lastValidationReport = getSchema().validate(contentNode);
+		return buildValidationReportText(lastValidationReport);
 	}
-	
+
 	public Set<ValidationMessage> getLastValidationReport() {
 		return lastValidationReport;
 	}
-
 
 }

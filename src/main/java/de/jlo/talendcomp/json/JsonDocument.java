@@ -54,8 +54,6 @@ import com.jayway.jsonpath.PathNotFoundException;
 import com.jayway.jsonpath.spi.json.JacksonJsonNodeJsonProvider;
 import com.jayway.jsonpath.spi.mapper.JacksonMappingProvider;
 import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SpecVersion;
 import com.networknt.schema.ValidationMessage;
 
 /**
@@ -93,7 +91,6 @@ public class JsonDocument {
 	private Locale defaultLocale = Locale.getDefault();
 	private static final Map<String, JsonNode> schemaMap = new ConcurrentHashMap<String, JsonNode>();
 	private static final Map<String, JsonSchema> compiledSchemaMap = new ConcurrentHashMap<String, JsonSchema>();
-	private static final JsonSchemaFactory schemaFactory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V4);
 	private Set<ValidationMessage> lastValidationReport = new HashSet<>();
 	
 	private static ObjectMapper createObjectMapper(Include inclusion) {
@@ -1532,7 +1529,8 @@ public class JsonDocument {
 			JsonSchema v = compiledSchemaMap.get(schemaId);
 			if (v == null || v.getSchemaNode() != schemaNode) {
 				// not compiled yet or compiled from a schema which has been replaced meanwhile
-				v = schemaFactory.getSchema(schemaNode);
+				// the schema version is taken from $schema, without $schema draft-04 is used
+				v = SchemaValidator.getJsonSchemaFactoryInstance(schemaNode).getSchema(schemaNode);
 				compiledSchemaMap.put(schemaId, v);
 			}
 			lastValidationReport = v.validate(rootNode);
