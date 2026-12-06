@@ -474,12 +474,28 @@ public class Diff {
 		if (Util.isNull(n1, takeEmptyLikeNull) == false && Util.isNull(n2, takeEmptyLikeNull) == false) {
 			if (n1.isNumber() && n2.isNumber()) {
 				// compare the exact values: 1 equals 1.0, but 1.23451 differs from 1.23452
-				return n1.decimalValue().compareTo(n2.decimalValue()) == 0;
+				return toDecimal(n1).compareTo(toDecimal(n2)) == 0;
 			}
 			return toStringValue(n1).equals(toStringValue(n2));
 		} else {
 			return false;
 		}
+	}
+
+	/**
+	 * A float node (e.g. set by tJSONDocOutput from a Float column) must be taken with its
+	 * shortest decimal representation: FloatNode.decimalValue() widens 1.1f to the double
+	 * 1.100000023841858, which would not be equal to a parsed 1.1.
+	 */
+	private static java.math.BigDecimal toDecimal(JsonNode n) {
+		if (n.isFloat()) {
+			float f = n.floatValue();
+			if (Float.isNaN(f) || Float.isInfinite(f)) {
+				return n.decimalValue();
+			}
+			return new java.math.BigDecimal(Float.toString(f));
+		}
+		return n.decimalValue();
 	}
 
 	private boolean containsNode(List<JsonNode> arrayNode, JsonNode node) {
