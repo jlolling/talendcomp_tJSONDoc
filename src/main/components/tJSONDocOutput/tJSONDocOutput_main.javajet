@@ -287,7 +287,7 @@
 		if (dieIfParentDoesNotExist) { %>
 		if (globalMap.get("<%=docComp%>_NB_LINE") != null && ((Integer) globalMap.get("<%=docComp%>_NB_LINE")) > 0) {
 			// we had records for parents but did not found the right one... sorry
-			throw new Exception("Foreign key not found: <%=foreignKeyColumn%>=" + <%=conn.getName()%>.<%=foreignKeyColumn%>);
+			throw new Exception("Foreign key not found: <%=foreignKeyColumn%>=" + <%=conn.getName()%>.<%=foreignKeyColumn%> + " in referenced document:\n" + globalMap.get("<%=docComp%>"));
 		}
 <%		} 	
 	} else { %>
