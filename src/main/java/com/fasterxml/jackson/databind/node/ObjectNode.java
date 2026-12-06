@@ -8,7 +8,9 @@ import java.util.*;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.core.*;
 import com.fasterxml.jackson.core.type.WritableTypeId;
+
 import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
 import com.fasterxml.jackson.databind.jsontype.TypeSerializer;
 import com.fasterxml.jackson.databind.util.RawValue;
 
@@ -34,9 +36,10 @@ public class ObjectNode
     /**
      * @since 2.4
      */
-    public ObjectNode(JsonNodeFactory nc, Map<String, JsonNode> kids) {
+    public ObjectNode(JsonNodeFactory nc, Map<String, JsonNode> children) {
         super(nc);
-        _children = kids;
+        _children = Objects.requireNonNull(children,
+                "Must not pass `null` for 'children' argument");
     }
 
     @Override
@@ -52,13 +55,183 @@ public class ObjectNode
     @Override
     public ObjectNode deepCopy()
     {
-        ObjectNode ret = new ObjectNode(_nodeFactory);
-
-        for (Map.Entry<String, JsonNode> entry: _children.entrySet())
+        ObjectNode ret = objectNode();
+        for (Map.Entry<String, JsonNode> entry: _children.entrySet()) {
             ret._children.put(entry.getKey(), entry.getValue().deepCopy());
-
+        }
         return ret;
     }
+
+    /*
+    /**********************************************************
+    /* Support for withArray()/withObject()
+    /**********************************************************
+     */
+
+    @SuppressWarnings("unchecked")
+    @Deprecated
+    @Override
+    public ObjectNode with(String exprOrProperty) {
+        JsonPointer ptr = _jsonPointerIfValid(exprOrProperty);
+        if (ptr != null) {
+            return withObject(ptr);
+        }
+        JsonNode n = _children.get(exprOrProperty);
+        if (n != null) {
+            if (n instanceof ObjectNode) {
+                return (ObjectNode) n;
+            }
+            throw new UnsupportedOperationException("Property '" + exprOrProperty
+                + "' has value that is not of type `ObjectNode` (but `" + n
+                .getClass().getName() + "`)");
+        }
+        ObjectNode result = objectNode();
+        _children.put(exprOrProperty, result);
+        return result;
+    }
+
+    @Override
+    public ObjectNode withObject(String exprOrProperty) {
+        JsonPointer ptr = _jsonPointerIfValid(exprOrProperty);
+        if (ptr != null) {
+            return withObject(ptr);
+        }
+        return withObjectProperty(exprOrProperty);
+    }
+
+    @Override
+    public ObjectNode withObjectProperty(String propName) {
+        JsonNode child = _children.get(propName);
+        if (child == null || child.isNull()) {
+            return putObject(propName);
+        }
+        if (child.isObject()) {
+            return (ObjectNode) child;
+        }
+        return _reportWrongNodeType(
+"Cannot replace `JsonNode` of type `%s` with `ObjectNode` for property \"%s\" (default mode `OverwriteMode.%s`)",
+child.getClass().getName(), propName, OverwriteMode.NULLS);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Override
+    public ArrayNode withArray(String exprOrProperty)
+    {
+        JsonPointer ptr = _jsonPointerIfValid(exprOrProperty);
+        if (ptr != null) {
+            return withArray(ptr);
+        }
+        JsonNode n = _children.get(exprOrProperty);
+        if (n != null) {
+            if (n instanceof ArrayNode) {
+                return (ArrayNode) n;
+            }
+            throw new UnsupportedOperationException("Property '" + exprOrProperty
+                + "' has value that is not of type `ArrayNode` (but `" + n
+                .getClass().getName() + "`)");
+        }
+        ArrayNode result = arrayNode();
+        _children.put(exprOrProperty, result);
+        return result;
+    }
+
+    @Override
+    public ArrayNode withArrayProperty(String propName) {
+        JsonNode child = _children.get(propName);
+        if (child == null || child.isNull()) {
+            return putArray(propName);
+        }
+        if (child.isArray()) {
+            return (ArrayNode) child;
+        }
+        return _reportWrongNodeType(
+"Cannot replace `JsonNode` of type `%s` with `ArrayNode` for property \"%s\" with (default mode `OverwriteMode.%s`)",
+child.getClass().getName(), propName, OverwriteMode.NULLS);
+    }
+
+    @Override
+    protected ObjectNode _withObject(JsonPointer origPtr,
+            JsonPointer currentPtr,
+            OverwriteMode overwriteMode, boolean preferIndex)
+    {
+        if (currentPtr.matches()) {
+            return this;
+        }
+
+        JsonNode n = _at(currentPtr);
+        // If there's a path, follow it
+        if ((n != null) && (n instanceof BaseJsonNode)) {
+            ObjectNode found = ((BaseJsonNode) n)._withObject(origPtr, currentPtr.tail(),
+                    overwriteMode, preferIndex);
+            if (found != null) {
+                return found;
+            }
+            // Ok no; must replace if allowed to
+            _withXxxVerifyReplace(origPtr, currentPtr, overwriteMode, preferIndex, n);
+        }
+        // Either way; must replace or add a new property
+        return _withObjectAddTailProperty(currentPtr, preferIndex);
+    }
+
+    @Override
+    protected ArrayNode _withArray(JsonPointer origPtr,
+            JsonPointer currentPtr,
+            OverwriteMode overwriteMode, boolean preferIndex)
+    {
+        if (currentPtr.matches()) {
+            // Cannot return, not an ArrayNode so:
+            return null;
+        }
+
+        JsonNode n = _at(currentPtr);
+        // If there's a path, follow it
+        if ((n != null) && (n instanceof BaseJsonNode)) {
+            ArrayNode found = ((BaseJsonNode) n)._withArray(origPtr, currentPtr.tail(),
+                    overwriteMode, preferIndex);
+            if (found != null) {
+                return found;
+            }
+            // Ok no; must replace if allowed to
+            _withXxxVerifyReplace(origPtr, currentPtr, overwriteMode, preferIndex, n);
+        }
+        // Either way; must replace or add a new property
+        return _withArrayAddTailProperty(currentPtr, preferIndex);
+    }
+
+    protected ObjectNode _withObjectAddTailProperty(JsonPointer tail, boolean preferIndex)
+    {
+        final String propName = tail.getMatchingProperty();
+        tail = tail.tail();
+
+        // First: did we complete traversal? If so, easy, we got our result
+        if (tail.matches()) {
+            return putObject(propName);
+        }
+
+        // Otherwise, do we want Array or Object
+        if (preferIndex && tail.mayMatchElement()) { // array!
+            return putArray(propName)._withObjectAddTailElement(tail, preferIndex);
+        }
+        return putObject(propName)._withObjectAddTailProperty(tail, preferIndex);
+    }
+
+    protected ArrayNode _withArrayAddTailProperty(JsonPointer tail, boolean preferIndex)
+    {
+        final String propName = tail.getMatchingProperty();
+        tail = tail.tail();
+
+        // First: did we complete traversal? If so, easy, we got our result
+        if (tail.matches()) {
+            return putArray(propName);
+        }
+
+        // Otherwise, do we want Array or Object
+        if (preferIndex && tail.mayMatchElement()) { // array!
+            return putArray(propName)._withArrayAddTailElement(tail, preferIndex);
+        }
+        return putObject(propName)._withArrayAddTailProperty(tail, preferIndex);
+    }
+
 
     /*
     /**********************************************************
@@ -86,7 +259,7 @@ public class ObjectNode
     public final boolean isObject() {
         return true;
     }
-    
+
     @Override public JsonToken asToken() { return JsonToken.START_OBJECT; }
 
     @Override
@@ -96,7 +269,7 @@ public class ObjectNode
 
     @Override // since 2.10
     public boolean isEmpty() { return _children.isEmpty(); }
-    
+
     @Override
     public Iterator<JsonNode> elements() {
         return _children.values().iterator();
@@ -148,41 +321,17 @@ public class ObjectNode
         return _children.entrySet().iterator();
     }
 
-    @SuppressWarnings("unchecked")
+    /**
+     * Method to use for accessing all properties (with both names
+     * and values) of this JSON Object.
+     *
+     * @since 2.15
+     */
     @Override
-    public ObjectNode with(String propertyName) {
-        JsonNode n = _children.get(propertyName);
-        if (n != null) {
-            if (n instanceof ObjectNode) {
-                return (ObjectNode) n;
-            }
-            throw new UnsupportedOperationException("Property '" + propertyName
-                + "' has value that is not of type ObjectNode (but " + n
-                .getClass().getName() + ")");
-        }
-        ObjectNode result = objectNode();
-        _children.put(propertyName, result);
-        return result;
+    public Set<Map.Entry<String, JsonNode>> properties() {
+        return _children.entrySet();
     }
-
-    @SuppressWarnings("unchecked")
-    @Override
-    public ArrayNode withArray(String propertyName)
-    {
-        JsonNode n = _children.get(propertyName);
-        if (n != null) {
-            if (n instanceof ArrayNode) {
-                return (ArrayNode) n;
-            }
-            throw new UnsupportedOperationException("Property '" + propertyName
-                + "' has value that is not of type ArrayNode (but " + n
-                .getClass().getName() + ")");
-        }
-        ArrayNode result = arrayNode();
-        _children.put(propertyName, result);
-        return result;
-    }
-
+    
     @Override
     public boolean equals(Comparator<JsonNode> comparator, JsonNode o)
     {
@@ -212,22 +361,24 @@ public class ObjectNode
     /* Public API, finding value nodes
     /**********************************************************
      */
-    
+
     @Override
     public JsonNode findValue(String propertyName)
     {
-        for (Map.Entry<String, JsonNode> entry : _children.entrySet()) {
-            if (propertyName.equals(entry.getKey())) {
-                return entry.getValue();
-            }
-            JsonNode value = entry.getValue().findValue(propertyName);
+        JsonNode jsonNode = _children.get(propertyName);
+        if (jsonNode != null) {
+            return jsonNode;
+        }
+
+        for (JsonNode child : _children.values()) {
+            JsonNode value = child.findValue(propertyName);
             if (value != null) {
                 return value;
             }
         }
         return null;
     }
-    
+
     @Override
     public List<JsonNode> findValues(String propertyName, List<JsonNode> foundSoFar)
     {
@@ -260,15 +411,16 @@ public class ObjectNode
         }
         return foundSoFar;
     }
-    
+
     @Override
     public ObjectNode findParent(String propertyName)
     {
-        for (Map.Entry<String, JsonNode> entry : _children.entrySet()) {
-            if (propertyName.equals(entry.getKey())) {
-                return this;
-            }
-            JsonNode value = entry.getValue().findParent(propertyName);
+        JsonNode jsonNode = _children.get(propertyName);
+        if (jsonNode != null) {
+            return this;
+        }
+        for (JsonNode child : _children.values()) {
+            JsonNode value = child.findParent(propertyName);
             if (value != null) {
                 return (ObjectNode) value;
             }
@@ -303,49 +455,28 @@ public class ObjectNode
      * Method that can be called to serialize this node and
      * all of its descendants using specified JSON generator.
      */
+    @SuppressWarnings("deprecation")
     @Override
     public void serialize(JsonGenerator g, SerializerProvider provider)
         throws IOException
     {
-        @SuppressWarnings("deprecation")
-        boolean trimEmptyArray = (provider != null) &&
-                !provider.isEnabled(SerializationFeature.WRITE_EMPTY_JSON_ARRAYS);
-        /* jlolling: added to enable suppress render null values */
-        boolean ignoreNull = false;
         if (provider != null) {
-            Include valueInclude = provider.getConfig().getDefaultPropertyInclusion().getValueInclusion();
-            ignoreNull = valueInclude.equals(Include.NON_EMPTY) || valueInclude.equals(Include.NON_NULL) || valueInclude.equals(Include.NON_ABSENT);
+            boolean trimEmptyArray = !provider.isEnabled(SerializationFeature.WRITE_EMPTY_JSON_ARRAYS);
+            boolean skipNulls = !provider.isEnabled(JsonNodeFeature.WRITE_NULL_PROPERTIES);
+            if (trimEmptyArray || skipNulls) {
+                g.writeStartObject(this);
+                serializeFilteredContents(g, provider, trimEmptyArray, skipNulls);
+                g.writeEndObject();
+                return;
+            }
         }
+        /* jlolling: added to enable suppress render null values */
+        final boolean ignoreNull = ArrayNode.jloIgnoreNull(provider);
         g.writeStartObject(this);
-        for (Map.Entry<String, JsonNode> en : _children.entrySet()) {
-            /* 17-Feb-2009, tatu: Can we trust that all nodes will always
-             *   extend BaseJsonNode? Or if not, at least implement
-             *   JsonSerializable? Let's start with former, change if
-             *   we must.
-             */
-            BaseJsonNode value = (BaseJsonNode) en.getValue();
-
-            /* jlolling: added to enable suppress render null values */
-        	if (ignoreNull) {
-        		if (value.getNodeType() == JsonNodeType.NULL || value.getNodeType() == JsonNodeType.MISSING) {
-            		continue; // if the node is null replacement: skip it
-        		} else if (value.isObject()) {
-        			if (value.size() == 0) {
-        				continue; // if the ObjectNode has no attributes: skip it
-        			}
-        		} else if (value.isArray()) {
-        			ArrayNode arrayNode = (ArrayNode) value;
-        			if (arrayNode.size() == 0) {
-        				continue; // if the array has no elements: skip it
-        			}
-        		}
-			}
-            
-            // as per [databind#867], see if WRITE_EMPTY_JSON_ARRAYS feature is disabled,
-            // if the feature is disabled, then should not write an empty array
-            // to the output, so continue to the next element in the iteration
-            if (trimEmptyArray && value.isArray() && value.isEmpty(provider)) {
-            	continue;
+        for (Map.Entry<String, JsonNode> en : _contentsToSerialize(provider).entrySet()) {
+            JsonNode value = en.getValue();
+            if (ignoreNull && ArrayNode.jloSkip(value)) {
+                continue;
             }
             g.writeFieldName(en.getKey());
             value.serialize(g, provider);
@@ -353,31 +484,84 @@ public class ObjectNode
         g.writeEndObject();
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     public void serializeWithType(JsonGenerator g, SerializerProvider provider,
             TypeSerializer typeSer)
         throws IOException
     {
-        @SuppressWarnings("deprecation")
-        boolean trimEmptyArray = (provider != null) &&
-                !provider.isEnabled(SerializationFeature.WRITE_EMPTY_JSON_ARRAYS);
+        boolean trimEmptyArray = false;
+        boolean skipNulls = false;
+        if (provider != null) {
+            trimEmptyArray = !provider.isEnabled(SerializationFeature.WRITE_EMPTY_JSON_ARRAYS);
+            skipNulls = !provider.isEnabled(JsonNodeFeature.WRITE_NULL_PROPERTIES);
+        }
 
         WritableTypeId typeIdDef = typeSer.writeTypePrefix(g,
                 typeSer.typeId(this, JsonToken.START_OBJECT));
-        for (Map.Entry<String, JsonNode> en : _children.entrySet()) {
-            BaseJsonNode value = (BaseJsonNode) en.getValue();
 
-            // check if WRITE_EMPTY_JSON_ARRAYS feature is disabled,
-            // if the feature is disabled, then should not write an empty array
-            // to the output, so continue to the next element in the iteration
-            if (trimEmptyArray && value.isArray() && value.isEmpty(provider)) {
-                continue;
+        if (trimEmptyArray || skipNulls) {
+            serializeFilteredContents(g, provider, trimEmptyArray, skipNulls);
+        } else {
+            for (Map.Entry<String, JsonNode> en : _contentsToSerialize(provider).entrySet()) {
+                JsonNode value = en.getValue();
+                g.writeFieldName(en.getKey());
+                value.serialize(g, provider);
             }
-            
-            g.writeFieldName(en.getKey());
-            value.serialize(g, provider);
         }
         typeSer.writeTypeSuffix(g, typeIdDef);
+    }
+
+    /**
+     * Helper method shared and called by {@link #serialize} and {@link #serializeWithType}
+     * in cases where actual filtering is needed based on configuration.
+     *
+     * @since 2.14
+     */
+    protected void serializeFilteredContents(final JsonGenerator g, final SerializerProvider ctxt,
+            final boolean trimEmptyArray, final boolean skipNulls)
+        throws IOException
+    {
+        for (Map.Entry<String, JsonNode> en : _contentsToSerialize(ctxt).entrySet()) {
+            // 17-Feb-2009, tatu: Can we trust that all nodes will always
+            //   extend BaseJsonNode? Or if not, at least implement JsonSerializable?
+            //   Let's start with former, change if we must.
+            // 19-Jun-2023, tatu: Actually `JsonNode` is enough
+            JsonNode value = en.getValue();
+
+            // as per [databind#867], see if WRITE_EMPTY_JSON_ARRAYS feature is disabled,
+            // if the feature is disabled, then should not write an empty array
+            // to the output, so continue to the next element in the iteration
+            if (trimEmptyArray && value.isArray() && value.isEmpty(ctxt)) {
+               continue;
+            }
+            if (skipNulls && value.isNull()) {
+                continue;
+            }
+            /* jlolling: added to enable suppress render null values */
+            if (ArrayNode.jloSkip(value) && ArrayNode.jloIgnoreNull(ctxt)) {
+                continue;
+            }
+            g.writeFieldName(en.getKey());
+            value.serialize(g, ctxt);
+        }
+    }
+
+    /**
+     * Helper method for encapsulating details of accessing child node entries
+     * to serialize.
+     *
+     * @since 2.16
+     */
+    protected Map<String, JsonNode> _contentsToSerialize(SerializerProvider ctxt) {
+        if (ctxt.isEnabled(JsonNodeFeature.WRITE_PROPERTIES_SORTED)) {
+            if (!_children.isEmpty()
+                    // 02-Jun-2024, tatu: Avoid unnecessary copy for custom impls
+                    && !(_children instanceof TreeMap<?,?>)) {
+                return new TreeMap<>(_children);
+            }
+        }
+        return _children;
     }
 
     /*
@@ -420,9 +604,9 @@ public class ObjectNode
      * any existing values for those properties.
      *<p>
      * NOTE: co-variant return type since 2.10
-     * 
+     *
      * @param properties Properties to add
-     * 
+     *
      * @return This node after adding/replacing property values (to allow chaining)
      *
      * @since 2.1
@@ -445,7 +629,7 @@ public class ObjectNode
      * any existing values for those properties.
      *<p>
      * NOTE: co-variant return type since 2.10
-     * 
+     *
      * @param other Object of which properties to add to this object
      *
      * @return This node after addition (to allow chaining)
@@ -465,10 +649,10 @@ public class ObjectNode
      *
      * @param propertyName Property of which value to replace
      * @param value Value to set property to, replacing old value if any
-     * 
+     *
      * @return Old value of the property; null if there was no such property
      *   with value
-     * 
+     *
      * @since 2.1
      */
     public JsonNode replace(String propertyName, JsonNode value)
@@ -484,9 +668,9 @@ public class ObjectNode
      * returning instance after removal.
      *<p>
      * NOTE: co-variant return type since 2.10
-     * 
+     *
      * @return This node after removing property (if any)
-     * 
+     *
      * @since 2.1
      */
     @SuppressWarnings("unchecked")
@@ -501,11 +685,11 @@ public class ObjectNode
      * this ObjectNode.
      *<p>
      * NOTE: co-variant return type since 2.10
-     * 
+     *
      * @param propertyNames Names of properties to remove
-     * 
+     *
      * @return This node after removing entries
-     * 
+     *
      * @since 2.1
      */
     @SuppressWarnings("unchecked")
@@ -514,7 +698,7 @@ public class ObjectNode
         _children.keySet().removeAll(propertyNames);
         return (T) this;
     }
-    
+
     /*
     /**********************************************************
     /* Extended ObjectNode API, mutators, generic
@@ -528,10 +712,10 @@ public class ObjectNode
      * @param value Value to set to property; if null, will be converted
      *   to a {@link NullNode} first  (to remove a property, call
      *   {@link #remove} instead).
-     *   
+     *
      * @return Old value of the property, if any; {@code null} if there was no
      *   old value.
-     *   
+     *
      * @deprecated Since 2.4 use either {@link #set(String,JsonNode)} or {@link #replace(String,JsonNode)},
      */
     @Deprecated
@@ -578,7 +762,7 @@ public class ObjectNode
      * Method for removing a property from this {@code ObjectNode}.
      * Will return previous value of the property, if such property existed;
      * null if not.
-     * 
+     *
      * @return Value of specified property, if it existed; null if not
      */
     public JsonNode remove(String propertyName) {
@@ -588,9 +772,9 @@ public class ObjectNode
     /**
      * Method for removing specified field properties out of
      * this ObjectNode.
-     * 
+     *
      * @param propertyNames Names of fields to remove
-     * 
+     *
      * @return This node after removing entries
      */
     public ObjectNode remove(Collection<String> propertyNames)
@@ -598,11 +782,11 @@ public class ObjectNode
         _children.keySet().removeAll(propertyNames);
         return this;
     }
-    
+
     /**
      * Method for removing all properties, such that this
      * ObjectNode will contain no properties after call.
-     * 
+     *
      * @return This node after removing all entries
      */
     @Override
@@ -615,11 +799,11 @@ public class ObjectNode
     /**
      * Method for adding given properties to this object node, overriding
      * any existing values for those properties.
-     * 
+     *
      * @param properties Properties to add
-     * 
+     *
      * @return This node after adding/replacing property values (to allow chaining)
-     * 
+     *
      * @deprecated Since 2.4 use {@link #setAll(Map)},
      */
     @Deprecated
@@ -630,11 +814,11 @@ public class ObjectNode
     /**
      * Method for adding all properties of the given Object, overriding
      * any existing values for those properties.
-     * 
+     *
      * @param other Object of which properties to add to this object
-     * 
+     *
      * @return This node (to allow chaining)
-     * 
+     *
      * @deprecated Since 2.4 use {@link #setAll(ObjectNode)},
      */
     @Deprecated
@@ -645,9 +829,9 @@ public class ObjectNode
     /**
      * Method for removing all properties out of this ObjectNode
      * <b>except</b> for ones specified in argument.
-     * 
+     *
      * @param propertyNames Fields to <b>retain</b> in this ObjectNode
-     * 
+     *
      * @return This node (to allow call chaining)
      */
     public ObjectNode retain(Collection<String> propertyNames)
@@ -659,9 +843,9 @@ public class ObjectNode
     /**
      * Method for removing all properties out of this ObjectNode
      * <b>except</b> for ones specified in argument.
-     * 
+     *
      * @param propertyNames Fields to <b>retain</b> in this ObjectNode
-     * 
+     *
      * @return This node (to allow call chaining)
      */
     public ObjectNode retain(String... propertyNames) {
@@ -738,10 +922,10 @@ public class ObjectNode
     public ObjectNode putRawValue(String propertyName, RawValue raw) {
         return _put(propertyName, rawValueNode(raw));
     }
-    
+
     /**
      * Method for setting value of a property to explicit {@code null} value.
-     * 
+     *
      * @param propertyName Name of property to set.
      *
      * @return This {@code ObjectNode} (to allow chaining)
@@ -754,7 +938,7 @@ public class ObjectNode
 
     /**
      * Method for setting value of a property to specified numeric value.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String propertyName, short v) {
@@ -764,7 +948,7 @@ public class ObjectNode
     /**
      * Alternative method that we need to avoid bumping into NPE issues
      * with auto-unboxing.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, Short v) {
@@ -778,7 +962,7 @@ public class ObjectNode
      * using {@link JsonNodeFactory#numberNode(int)}, and may be
      *  "smaller" (like {@link ShortNode}) in cases where value fits within
      *  range of a smaller integral numeric value.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, int v) {
@@ -788,21 +972,21 @@ public class ObjectNode
     /**
      * Alternative method that we need to avoid bumping into NPE issues
      * with auto-unboxing.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, Integer v) {
         return _put(fieldName, (v == null) ? nullNode()
                 : numberNode(v.intValue()));
     }
-    
+
     /**
      * Method for setting value of a field to specified numeric value.
      * The underlying {@link JsonNode} that will be added is constructed
      * using {@link JsonNodeFactory#numberNode(long)}, and may be
      *  "smaller" (like {@link IntNode}) in cases where value fits within
      *  range of a smaller integral numeric value.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, long v) {
@@ -818,17 +1002,17 @@ public class ObjectNode
      * <p>
      * Note that this is alternative to {@link #put(String, long)} needed to avoid
      * bumping into NPE issues with auto-unboxing.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, Long v) {
         return _put(fieldName, (v == null) ? nullNode()
                 : numberNode(v.longValue()));
     }
-    
+
     /**
      * Method for setting value of a field to specified numeric value.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, float v) {
@@ -838,17 +1022,17 @@ public class ObjectNode
     /**
      * Alternative method that we need to avoid bumping into NPE issues
      * with auto-unboxing.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, Float v) {
         return _put(fieldName, (v == null) ? nullNode()
                 : numberNode(v.floatValue()));
     }
-    
+
     /**
      * Method for setting value of a field to specified numeric value.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, double v) {
@@ -858,17 +1042,17 @@ public class ObjectNode
     /**
      * Alternative method that we need to avoid bumping into NPE issues
      * with auto-unboxing.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, Double v) {
         return _put(fieldName, (v == null) ? nullNode()
                 : numberNode(v.doubleValue()));
     }
-    
+
     /**
      * Method for setting value of a field to specified numeric value.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, BigDecimal v) {
@@ -878,7 +1062,7 @@ public class ObjectNode
 
     /**
      * Method for setting value of a field to specified numeric value.
-     * 
+     *
      * @return This node (to allow chaining)
      *
      * @since 2.9
@@ -890,7 +1074,7 @@ public class ObjectNode
 
     /**
      * Method for setting value of a field to specified String value.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, String v) {
@@ -900,7 +1084,7 @@ public class ObjectNode
 
     /**
      * Method for setting value of a field to specified String value.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, boolean v) {
@@ -910,24 +1094,24 @@ public class ObjectNode
     /**
      * Alternative method that we need to avoid bumping into NPE issues
      * with auto-unboxing.
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, Boolean v) {
         return _put(fieldName, (v == null) ? nullNode()
                 : booleanNode(v.booleanValue()));
     }
-    
+
     /**
      * Method for setting value of a field to specified binary value
-     * 
+     *
      * @return This node (to allow chaining)
      */
     public ObjectNode put(String fieldName, byte[] v) {
         return _put(fieldName, (v == null) ? nullNode()
                 : binaryNode(v));
     }
-    
+
     /*
     /**********************************************************
     /* Standard methods
@@ -952,7 +1136,7 @@ public class ObjectNode
     {
         return _children.equals(other._children);
     }
-    
+
     @Override
     public int hashCode()
     {
