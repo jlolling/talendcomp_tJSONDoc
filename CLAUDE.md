@@ -18,8 +18,19 @@ Java 17 (`<release>17</release>`); `cimt-talendcomp-maven-plugin` 5.0: the compo
 
 - `src/main/java` (`de.jlo.talendcomp.json`): the runtime library. Generated job code calls these classes by fully qualified name.
 - `src/main/components/<Name>/`: `<Name>_java.xml` (descriptor), `*.javajet` (code-generation templates), `<Name>_messages.properties` (labels, `LONG_NAME` required) and the icon. A parameter change usually touches all three plus the library.
-- Components: tJSONDocOpen, tJSONDocInputStream, tJSONDocInput, tJSONDocOutput, tJSONDocSave, tJSONDocMerge, tJSONDocDiff, tJSONDocExtractFields, tJSONDocTraverseFields. Each has its own plugin `<execution>` in `pom.xml`.
-  Only tJSONDocOpen, tJSONDocInputStream bundle the jars; the others set `noJars` and need a jar-bundling component in the same job.
-- tJSONDocValidationInput exists in `src/main/components` without a plugin execution, so it is copied unprocessed (no IMPORTS/version update).
+- Components (each with its manual `doc/<Name>.md`):
+  - tJSONDocOpen (bundles the jars)
+  - tJSONDocInputStream (bundles the jars)
+  - tJSONDocInput
+  - tJSONDocOutput
+  - tJSONDocSave
+  - tJSONDocMerge
+  - tJSONDocDiff
+  - tJSONDocExtractFields
+  - tJSONDocTraverseFields
+  - tJSONDocValidationInput
+
+  Each component has its own plugin `<execution>` in `pom.xml`; a new component needs one, otherwise it is copied unprocessed (no IMPORTS/version update). Only the two marked ones bundle the jars; the others set `noJars` and need a jar-bundling component in the same job.
+- Documentation: every component needs a Markdown manual `doc/<Name>.md`. A new or renamed component must be added to all component lists: `README.md`, the table in `doc/tJSONDoc.md` and the list above. Component lists always have one component per line (bullet list or table row), never comma-separated.
 - Generated at `install`, do not hand-edit: the `<IMPORTS>` block and HEADER `VERSION`/`RELEASE_DATE` in `_java.xml`, and jars in the component folders. Bump the version in `pom.xml`.
 - `com/fasterxml/jackson/databind/node/{ObjectNode,ArrayNode}.java` are patched copies that shadow Jackson's classes; keep them in sync when upgrading Jackson.

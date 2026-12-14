@@ -2,7 +2,7 @@
 
 Creates a JSON document or reads it from a file, a text, a flow column or a variable. Root of all other components of the [tJSONDoc suite](tJSONDoc.md); optionally validates the document with a JSON schema.
 
-> **Applies to:** component version 18.2 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 18.4 (`pom.xml`), code state December 2026.
 > The column *Input* of the tables is explained in [Parameter input kinds](tJSONDoc.md#parameter-input-kinds).
 
 ## How it works

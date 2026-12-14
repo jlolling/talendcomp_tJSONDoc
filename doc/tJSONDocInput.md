@@ -2,7 +2,7 @@
 
 Selects nodes of a JSON document of the [tJSONDoc suite](tJSONDoc.md) with a JSON path and reads their attributes (or values) as flow. Chained with other tJSONDoc components it reads documents of any depth.
 
-> **Applies to:** component version 18.2 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 18.4 (`pom.xml`), code state December 2026.
 > The column *Input* of the tables is explained in [Parameter input kinds](tJSONDoc.md#parameter-input-kinds).
 > **Variant:** [tJSONDocExtractFields](tJSONDocExtractFields.md) does the same inside a flow (per incoming record).
 

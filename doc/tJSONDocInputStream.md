@@ -2,7 +2,7 @@
 
 Reads very large JSON files with a stream parser and delivers values addressed by simple JSON paths as flow. Part of the [tJSONDoc suite](tJSONDoc.md); the file is never loaded completely into memory.
 
-> **Applies to:** component version 18.2 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 18.4 (`pom.xml`), code state December 2026.
 > The column *Input* of the tables is explained in [Parameter input kinds](tJSONDoc.md#parameter-input-kinds).
 
 ## How it works

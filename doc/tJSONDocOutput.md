@@ -2,7 +2,7 @@
 
 Creates objects, arrays and values in a JSON document of the [tJSONDoc suite](tJSONDoc.md) and writes the incoming flow into them. Chained with other tJSONDoc components it builds documents of any depth; with the foreign key mode child objects are assigned to their parents with one query per level.
 
-> **Applies to:** component version 18.2 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 18.4 (`pom.xml`), code state December 2026.
 > The column *Input* of the tables is explained in [Parameter input kinds](tJSONDoc.md#parameter-input-kinds).
 
 ## Contents

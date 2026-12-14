@@ -2,7 +2,7 @@
 
 Delivers the problems found by the JSON schema validation of [tJSONDocOpen](tJSONDocOpen.md) or [tJSONDocSave](tJSONDocSave.md) as flow. Part of the [tJSONDoc suite](tJSONDoc.md). No records means no problems (or no validation).
 
-> **Applies to:** component version 18.2 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 18.4 (`pom.xml`), code state December 2026.
 > The column *Input* of the tables is explained in [Parameter input kinds](tJSONDoc.md#parameter-input-kinds).
 
 ## How it works
@@ -43,4 +43,4 @@ After a component died, use a dedicated tDie to let the job fail: tJSONDocValida
 
 ## Known limitations
 
-- Up to version 18.2 this component was not assembled by the build and therefore missing in the release (see the release notes).
+- Up to version 18.3 this component was not assembled by the build and therefore missing in the releases. It is included since version 18.4.

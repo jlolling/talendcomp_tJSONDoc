@@ -2,7 +2,7 @@
 
 Merges nodes of one JSON document (source) into nodes of another (target), matched by key attributes. Part of the [tJSONDoc suite](tJSONDoc.md).
 
-> **Applies to:** component version 18.2 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 18.4 (`pom.xml`), code state December 2026.
 > The column *Input* of the tables is explained in [Parameter input kinds](tJSONDoc.md#parameter-input-kinds).
 
 ## How it works
