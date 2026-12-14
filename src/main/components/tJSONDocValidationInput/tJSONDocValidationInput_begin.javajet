@@ -23,8 +23,6 @@
 	if (outConns.size() > 0) {
 		connName = outConns.get(0).getName();
 	}
-	@SuppressWarnings("unchecked")
-	List<Map<String, String>> configList = (List<Map<String,String>>) ElementParameterParser.getObjectValue(node, "__COLUMN_CONFIG__");
    String docComp = ElementParameterParser.getValue(node, "__JSON_DOCUMENT__");
    boolean log4jEnabled = "true".equals(ElementParameterParser.getValue(node.getProcess(), "__LOG4J_ACTIVATE__")) && 
    						   "JOBLET".equals(node.getComponent().getComponentType().toString()) == false; %>
