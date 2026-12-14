@@ -98,4 +98,13 @@ public class TestTypeUtil {
 		assertEquals("C:\\new\\\"x\"", TypeUtil.convertToString("C:\\new\\\"x\""));
 	}
 
+
+	@Test
+	public void testCreateLocale() {
+		assertEquals(java.util.Locale.GERMANY, Util.createLocale("de_DE"));
+		assertEquals(java.util.Locale.GERMANY, Util.createLocale("de-DE"));
+		assertEquals(java.util.Locale.ENGLISH, Util.createLocale("en"));
+		assertEquals(',', TypeUtil.getNumberFormat("de_DE").getDecimalFormatSymbols().getDecimalSeparator());
+	}
+
 }

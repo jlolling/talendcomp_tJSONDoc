@@ -205,7 +205,7 @@ public class JsonStreamParser {
 		JsonToken token = null;
 		String name = null;
 		while ((token = parser.nextToken()) != null) {
-			name = parser.getCurrentName();
+			name = parser.currentName();
 			if (token == JsonToken.START_OBJECT) {
 				if (firstToken) {
 					firstToken = false;
@@ -235,15 +235,15 @@ public class JsonStreamParser {
 			} else if (token == JsonToken.FIELD_NAME) {
 				appendName(getCurrentStackPath(), "\"" + parser.getText() + "\":");
 			} else if (token == JsonToken.VALUE_TRUE || token == JsonToken.VALUE_FALSE) {	
-				appendValue(getCurrentStackPath() + "." + parser.getCurrentName(), parser.getText());
+				appendValue(getCurrentStackPath() + "." + parser.currentName(), parser.getText());
 			} else if (token == JsonToken.VALUE_NULL) {
-				appendValue(getCurrentStackPath() + "." + parser.getCurrentName(), "null");
+				appendValue(getCurrentStackPath() + "." + parser.currentName(), "null");
 			} else if (token == JsonToken.VALUE_NUMBER_FLOAT) {
-				appendValue(getCurrentStackPath() + "." + parser.getCurrentName(), parser.getText());
+				appendValue(getCurrentStackPath() + "." + parser.currentName(), parser.getText());
 			} else if (token == JsonToken.VALUE_NUMBER_INT) {
-				appendValue(getCurrentStackPath() + "." + parser.getCurrentName(), parser.getText());
+				appendValue(getCurrentStackPath() + "." + parser.currentName(), parser.getText());
 			} else if (token == JsonToken.VALUE_STRING) {
-				appendValue(getCurrentStackPath() + "." + parser.getCurrentName(), getJsonStringValue(parser.getText()));
+				appendValue(getCurrentStackPath() + "." + parser.currentName(), getJsonStringValue(parser.getText()));
 			} else if (token == JsonToken.END_OBJECT) {
 				String path = pop();
 				appendContent(path, "}");

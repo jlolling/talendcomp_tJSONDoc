@@ -77,15 +77,13 @@ public class Util {
         return sb.toString();
     }
 
+	/**
+	 * Creates a Locale from a string like "de", "de_DE" or "de-DE"
+	 * @param locale the locale string
+	 * @return the locale
+	 */
 	public static Locale createLocale(String locale) {
-		int p = locale.indexOf('_');
-		String language = locale;
-		String country = "";
-		if (p > 0) {
-			language = locale.substring(0, p);
-			country = locale.substring(p);
-		}
-		return new Locale(language, country);
+		return Locale.forLanguageTag(locale.trim().replace('_', '-'));
 	}
 
 	public static boolean isNull(JsonNode node, boolean takeEmptyLikeNull) {
