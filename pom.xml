@@ -64,7 +64,7 @@
 		</dependency>
 		<dependency>
 			<!-- runs the javajet templates in the tests (Test*Templates*, Test*Generated) -->
-			<groupId>de.jlo.talendcomp</groupId>
+			<groupId>io.github.jlolling</groupId>
 			<artifactId>mock-talend-javajet</artifactId>
 			<version>1.0</version>
 			<scope>test</scope>
