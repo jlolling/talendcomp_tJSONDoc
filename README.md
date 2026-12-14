@@ -12,4 +12,4 @@ This project consists of components to work with JSON in a fine grained way.
 
 These components can be donwloaded in the Release section of this repository (at the right side).
 
-Please refer to the [documentation](https://github.com/jlolling/talendcomp_tJSONDoc/blob/master/doc/tJSONDoc.pdf)
+Please refer to the [documentation](doc/tJSONDoc.md)
