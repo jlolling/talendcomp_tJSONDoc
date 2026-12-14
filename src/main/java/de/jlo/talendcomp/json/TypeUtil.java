@@ -47,7 +47,7 @@ public final class TypeUtil {
 	public static DecimalFormat getNumberFormat(String localeStr) {
 		DecimalFormat nf = numberformatMap.get(localeStr);
 		if (nf == null) {
-			Locale locale = new Locale(localeStr);
+			Locale locale = Util.createLocale(localeStr);
 			nf = (DecimalFormat) NumberFormat.getInstance(locale);
 			numberformatMap.put(localeStr, nf);
 		}

@@ -7,7 +7,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>de.jlo.talendcomp</groupId>
 	<artifactId>jlo-talendcomp-json</artifactId>
-	<version>18.2</version>
+	<version>18.3</version>
 	<name>JSON Talend Components</name>
 	<properties>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -86,8 +86,7 @@
 				<artifactId>maven-compiler-plugin</artifactId>
 				<version>3.13.0</version>
 				<configuration>
-					<source>8</source>
-					<target>8</target>
+					<release>17</release>
 				</configuration>
 			</plugin>
 			<plugin>

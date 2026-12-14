@@ -603,7 +603,7 @@ public class JsonDocument {
 								childNode = ((ObjectNode) parentNode).withArray(name);
 							} else {
 								// setup an object
-								childNode = ((ObjectNode) parentNode).with(name);
+								childNode = ((ObjectNode) parentNode).withObjectProperty(name);
 							}
 						}
 					} else if (t instanceof ArrayToken) {
