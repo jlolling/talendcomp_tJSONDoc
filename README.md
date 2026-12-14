@@ -1,15 +1,16 @@
 # Talend Component Suite tJSONDoc*
 This project consists of components to work with JSON in a fine grained way.
-* tJSONDocOpen - creates or opens a JSON document (this is always the start point and parse every String content into a native JSON document. All other components use this component and reading or writing into this document)
-* tJSONDocOutput - create sub-nodes to the document or write into fields
-* tJSONDocInput - select nodes via json-path and read attributes from them
-* tJSONDocExtractFields - similiar to tJSONDocInput but can work within a flow and do not have to start the flow
-* tJSONDocInputStream - reads a large JSON file and use the streaming API to extract values or objects
-* tJSONDocSave - write the JSON document as file or provide the content as flow
-* tJSONDocDiff - compares 2 JSON documents and returns a detailed list of the differences
-* tJSONDocMerge - merges 2 JSON documents by the help of key attributes
-* tJSONDocTraverseFields - returns all key value pair for simple attributes, retrieves through the whole object and array hierachy
+* [tJSONDocOpen](doc/tJSONDocOpen.md) - creates or opens a JSON document. This is always the start point: it parses the content into a native JSON document, all other components read from or write into this document
+* [tJSONDocOutput](doc/tJSONDocOutput.md) - creates sub-nodes in the document or writes into fields
+* [tJSONDocInput](doc/tJSONDocInput.md) - selects nodes via JSON path and reads attributes from them
+* [tJSONDocExtractFields](doc/tJSONDocExtractFields.md) - similar to tJSONDocInput, but works within a flow and does not have to start the flow
+* [tJSONDocInputStream](doc/tJSONDocInputStream.md) - reads a large JSON file with the streaming API to extract values or objects
+* [tJSONDocSave](doc/tJSONDocSave.md) - writes the JSON document as file or provides the content as flow
+* [tJSONDocValidationInput](doc/tJSONDocValidationInput.md) - delivers the problems found by the schema validation as flow
+* [tJSONDocDiff](doc/tJSONDocDiff.md) - compares 2 JSON documents and returns a detailed list of the differences
+* [tJSONDocMerge](doc/tJSONDocMerge.md) - merges 2 JSON documents by the help of key attributes
+* [tJSONDocTraverseFields](doc/tJSONDocTraverseFields.md) - returns all key value pairs of simple attributes, walking through the whole object and array hierarchy
 
-These components can be donwloaded in the Release section of this repository (at the right side).
+These components can be downloaded in the Release section of this repository (at the right side).
 
 Please refer to the [documentation](doc/tJSONDoc.md)

@@ -2,7 +2,7 @@
 
 Renders a JSON document of the [tJSONDoc suite](tJSONDoc.md) as text: into a file, into a column of the output flow, as return value, or to the standard output. Optionally validates it with the JSON schema of tJSONDocOpen.
 
-> **Applies to:** component version 18.2 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 18.4 (`pom.xml`), code state December 2026.
 > The column *Input* of the tables is explained in [Parameter input kinds](tJSONDoc.md#parameter-input-kinds).
 
 ## How it works

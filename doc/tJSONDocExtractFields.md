@@ -2,7 +2,7 @@
 
 Reads attributes of a JSON document of the [tJSONDoc suite](tJSONDoc.md) inside a flow: per incoming record it addresses nodes with a JSON path and adds their attributes to the record. It follows the pattern of the Talend `t*ExtractFields` components.
 
-> **Applies to:** component version 18.2 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 18.4 (`pom.xml`), code state December 2026.
 > This manual describes only the differences to [tJSONDocInput](tJSONDocInput.md). All settings, the attribute configuration, the handling of missing and `null` values and the return values are the same, see there.
 
 ## Differences to tJSONDocInput

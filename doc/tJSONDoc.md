@@ -2,7 +2,7 @@
 
 Talend components to read, build, change, compare and validate JSON documents in a fine-grained way. Each component works on a part of the document; chained together they can read or build documents of any structure.
 
-> **Applies to:** component version 18.2 (`pom.xml`), code state December 2026.
+> **Applies to:** component version 18.4 (`pom.xml`), code state December 2026.
 
 ## Contents
 
