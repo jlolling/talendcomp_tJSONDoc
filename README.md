@@ -14,3 +14,6 @@ This project consists of components to work with JSON in a fine grained way.
 These components can be downloaded in the Release section of this repository (at the right side).
 
 Please refer to the [documentation](doc/tJSONDoc.md)
+
+## Compatibility
+The components work with Talend Studio and with [Talaxie](https://talaxie.github.io/) ([talaxie.deilink.fr](https://talaxie.deilink.fr)), the open source alternative to Talend Studio.
